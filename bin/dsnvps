@@ -15,6 +15,34 @@ case "${1:-}" in
     status|info)
         exec bash /etc/dsnvps/menu/dsnvps-wtop --once
         ;;
+    sysinfo)
+        exec bash /etc/dsnvps/menu/dsnvps-sysinfo
+        ;;
+    doctor|check)
+        exec bash /etc/dsnvps/menu/inc/dsnvps-self-heal --doctor
+        ;;
+    heal|repair|fix)
+        exec bash /etc/dsnvps/menu/inc/dsnvps-self-heal --heal
+        ;;
+    watchdog)
+        shift
+        case "${1:-status}" in
+            on|enable|install) exec bash /etc/dsnvps/menu/inc/dsnvps-self-heal --install-watchdog ;;
+            off|disable|remove) exec bash /etc/dsnvps/menu/inc/dsnvps-self-heal --remove-watchdog ;;
+            run) exec bash /etc/dsnvps/menu/inc/dsnvps-self-heal --watchdog ;;
+            *) exec bash /etc/dsnvps/menu/inc/dsnvps-self-heal --watchdog-status ;;
+        esac
+        ;;
+    harden|security)
+        exec bash /etc/dsnvps/menu/security/dsnvps-sec-auto
+        ;;
+    php-harden)
+        shift
+        exec bash /etc/dsnvps/menu/security/dsnvps-php-hardening "${1:---status}"
+        ;;
+    repo-heal)
+        exec bash /etc/dsnvps/menu/inc/dsnvps-repo-heal
+        ;;
     optimize|turbo)
         shift
         if [[ "${1:-}" == "menu" ]]; then
@@ -23,13 +51,15 @@ case "${1:-}" in
         exec bash /etc/dsnvps/menu/optimize/dsnvps-opt-all
         ;;
     clean-ram|don-rac)
-        sync && echo 3 > /proc/sys/vm/drop_caches
+        sync && echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true
         echo "Da xa bo nho dem RAM Linux (PageCache/Dentries/Inodes):"
         free -h
         ;;
     restart|reboot-all)
         . /etc/dsnvps/menu/inc/dsnvps-common.sh
-        systemctl restart nginx "$(dsnvps_php_service)" mariadb
+        dsnvps_svc restart nginx
+        dsnvps_svc restart php
+        dsnvps_svc restart mariadb
         echo "Da khoi dong lai Nginx, PHP-FPM va MariaDB!"
         ;;
     list|list-domain)
@@ -61,25 +91,32 @@ case "${1:-}" in
     help|-h|--help)
         cat <<'HELP'
 =========================================================================
-  DSNVPS v7.1.0 CLI - He Thong Quan Tri & Toi Uu VPS Chuyen Nghiep
+  DSNVPS v8.0.0 CLI - Universal Cross-OS Self-Healing VPS Manager
 =========================================================================
 Su dung: dsnvps [lenh] [tham-so]
 
-Lenh quan tri nhanh (CLI):
-  dsnvps                  Mo Menu tuong tac chinh (43 nhom tinh nang)
-  dsnvps status           Xem nhanh thong so server & trang thai toi uu
-  dsnvps top              Giam sat tai nguyen Real-time (WTOP)
-  dsnvps optimize         Chay 1-Click toi uu toan dien (BBR, ZRAM, Jemalloc, JIT...)
-  dsnvps clean-ram        Xa bo nho dem RAM (PageCache/Dentries/Inodes)
-  dsnvps restart          Khoi dong lai Nginx, PHP-FPM, MariaDB
-  dsnvps list             Liet ke danh sach website tren server
-  dsnvps ssl-check        Kiem tra han chung chi SSL tat ca domain
-  dsnvps scan-malware [domain]  Quet ma doc WordPress bang YARA Engine
-  dsnvps preload [domain]       Preload cache tu sitemap XML
-  dsnvps wp-health [domain]     Kham suc khoe WordPress & kiem tra Autoload DB
-  dsnvps wp-clean [domain]      Don rac Database WordPress & Optimize Table
-  dsnvps fix-perm               Sua loi phan quyen Chown/Chmod
-  dsnvps help                   Hien thi huong dan nay
+Lenh quan tri & tu sua loi nhanh (CLI):
+  dsnvps                     Mo Menu tuong tac chinh (43 nhom tinh nang)
+  dsnvps doctor              Kham suc khoe & kiem tra bao mat toan he thong
+  dsnvps heal                Tu dong sua loi dich vu, Nginx, DB, Disk, DNS
+  dsnvps harden              Tu dong gia co bao mat 1-Click (SSH PQC, Fail2ban, 8G WAF)
+  dsnvps watchdog [on|off|status]  Bat/Tat/Xem Watchdog tu phuc hoi 24/7
+  dsnvps repo-heal           Tu sua kho phan mem EOL (Ubuntu/Debian/CentOS/MariaDB)
+  dsnvps sysinfo             Xem chi tiet phan cung, ao hoa, mang IPv4/IPv6
+  dsnvps status              Xem nhanh thong so server & trang thai toi uu
+  dsnvps top                 Giam sat tai nguyen Real-time (WTOP)
+  dsnvps optimize            Chay 1-Click toi uu toan dien (BBR, ZRAM, Jemalloc, JIT...)
+  dsnvps php-harden [on|off|status]  Bat/Tat chan ham PHP nguy hiem
+  dsnvps clean-ram           Xa bo nho dem RAM (PageCache/Dentries/Inodes)
+  dsnvps restart             Khoi dong lai Nginx, PHP-FPM, MariaDB (da HDH)
+  dsnvps list                Liet ke danh sach website tren server
+  dsnvps ssl-check           Kiem tra han chung chi SSL tat ca domain
+  dsnvps scan-malware [dom]  Quet ma doc WordPress bang YARA Engine
+  dsnvps preload [dom]       Preload cache tu sitemap XML
+  dsnvps wp-health [dom]     Kham suc khoe WordPress & kiem tra Autoload DB
+  dsnvps wp-clean [dom]      Don rac Database WordPress & Optimize Table
+  dsnvps fix-perm            Sua loi phan quyen Chown/Chmod
+  dsnvps help                Hien thi huong dan nay
 =========================================================================
 HELP
         ;;

@@ -12,6 +12,7 @@ if command -v snap >/dev/null 2>&1; then
     snap remove --purge snapd 2>/dev/null || true
 fi
 
+if [[ "$(dsnvps_init_system)" == "systemd" ]]; then
 for unit in snapd.service snapd.socket snapd.seeded.service snapd.apparmor.service snapd.snap-repair.timer \
     fwupd.service fwupd-refresh.service fwupd-refresh.timer multipathd.service multipathd.socket \
     ModemManager.service udisks2.service open-vm-tools.service vgauth.service open-iscsi.service iscsid.socket \
@@ -23,6 +24,7 @@ for unit in snapd.service snapd.socket snapd.seeded.service snapd.apparmor.servi
     systemctl disable "$unit" 2>/dev/null || true
 done
 systemctl mask multipathd.service multipathd.socket fwupd.service ModemManager.service udisks2.service 2>/dev/null || true
+fi
 
 if [[ "$(dsnvps_os_family)" == "debian" ]]; then
     DEBIAN_FRONTEND=noninteractive apt-get purge -y snapd fwupd modemmanager udisks2 open-vm-tools apport apport-core-dump-handler unattended-upgrades packagekit 2>/dev/null || true

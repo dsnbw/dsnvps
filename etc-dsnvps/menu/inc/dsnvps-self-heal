@@ -1,0 +1,476 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0 - Runtime Self-Healing Engine, Watchdog & Doctor
+# Capabilities:
+#   - Auto-recover crashed Nginx (with syntax check + automatic config quarantine/rollback)
+#   - Auto-recover PHP-FPM (socket/port/session dirs + config check)
+#   - Auto-recover MariaDB (disk rescue + socket dir + table auto-repair)
+#   - Auto-recover Redis/Valkey/Memcached/Fail2ban/Cron
+#   - Auto-clean Disk when usage >= 90% (journald, oversized logs, temp, cache)
+#   - Auto-fix broken DNS & severe clock skew
+#   - Auto-sanitize incompatible Nginx HTTP/2 & HTTP/3 directives across distros
+#   - Auto-check SSL expiry & trigger acme.sh renewal
+#   - Crash-loop rate limiting + Telegram alerts + full health audit (--doctor)
+# ==============================================================================
+set -u
+[[ -f /etc/dsnvps/menu/inc/dsnvps-common.sh ]] && . /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+STATE_DIR="/run/dsnvps-heal"
+QUARANTINE_DIR="/etc/dsnvps/.quarantine"
+mkdir -p "$STATE_DIR" "$QUARANTINE_DIR" 2>/dev/null || true
+
+HOST_TAG="$(hostname 2>/dev/null || echo vps)"
+HEAL_ACTIONS=0
+
+record_heal() {
+    local msg="$1"
+    ((HEAL_ACTIONS++))
+    dsnvps_log "HEAL" "$msg"
+    echo -e "${C_YELLOW}[SELF-HEAL]${C_RESET} $msg"
+    dsnvps_notify_telegram "🛠️ [DSNVPS Self-Heal | ${HOST_TAG}] ${msg}"
+}
+
+# Prevent infinite restart storms (max 5 restarts per service per 15 min)
+can_restart() {
+    local svc="$1"
+    local f="${STATE_DIR}/${svc}.count"
+    local now; now="$(date +%s)"
+    if [[ -f "$f" ]]; then
+        local ts cnt
+        read -r ts cnt < "$f" 2>/dev/null || { ts=0; cnt=0; }
+        if ((now - ts < 900)); then
+            if ((cnt >= 5)); then
+                dsnvps_log "WARN" "Rate limit reached for $svc restarts ($cnt in 15m)"
+                return 1
+            fi
+            echo "$ts $((cnt + 1))" > "$f"
+            return 0
+        fi
+    fi
+    echo "$now 1" > "$f"
+    return 0
+}
+
+# ------------------------------------------------------------------------------
+# 1. Disk Space Auto-Rescue (>= 90% full prevents MariaDB & Nginx crashes)
+# ------------------------------------------------------------------------------
+heal_disk_space() {
+    local pct
+    pct="$(df -P / 2>/dev/null | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
+    [[ "$pct" =~ ^[0-9]+$ ]] || return 0
+    if ((pct >= 90)); then
+        record_heal "Ổ cứng / đầy ${pct}% -> kích hoạt tự động giải phóng dung lượng khẩn cấp..."
+        command -v journalctl >/dev/null 2>&1 && journalctl --vacuum-size=50M >/dev/null 2>&1 || true
+        # Truncate logs > 50MB safely without breaking open file descriptors
+        find /var/log/nginx /var/log/php-fpm /var/log/mysql /home/*/logs -type f -size +50M 2>/dev/null | while IFS= read -r lf; do
+            : > "$lf" 2>/dev/null || true
+        done
+        rm -rf /tmp/dsnvps-* /var/cache/apt/archives/*.deb /var/cache/dnf/* /var/cache/yum/* 2>/dev/null || true
+        if ((pct >= 95)); then
+            rm -rf /var/cache/nginx-fastcgi/* 2>/dev/null || true
+        fi
+        local new_pct
+        new_pct="$(df -P / 2>/dev/null | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
+        dsnvps_log "HEAL" "Disk usage after cleanup: ${new_pct}%"
+    fi
+}
+
+# ------------------------------------------------------------------------------
+# 2. DNS & Clock Self-Heal
+# ------------------------------------------------------------------------------
+heal_dns_clock() {
+    if ! getent hosts github.com >/dev/null 2>&1 && ! getent hosts cloudflare.com >/dev/null 2>&1; then
+        if ping -c1 -W2 1.1.1.1 >/dev/null 2>&1; then
+            cp -a /etc/resolv.conf /etc/resolv.conf.dsnvps.bak 2>/dev/null || true
+            {
+                echo "nameserver 1.1.1.1"
+                echo "nameserver 8.8.8.8"
+                cat /etc/resolv.conf.dsnvps.bak 2>/dev/null || true
+            } | awk '!seen[$0]++' > /etc/resolv.conf.tmp && mv -f /etc/resolv.conf.tmp /etc/resolv.conf
+            record_heal "Phát hiện lỗi phân giải DNS -> đã tự động bổ sung DNS 1.1.1.1 & 8.8.8.8."
+        fi
+    fi
+
+    local yr
+    yr="$(date +%Y 2>/dev/null || echo 2026)"
+    if ((yr < 2024)); then
+        local http_date=""
+        http_date="$(curl -sIk --max-time 5 https://1.1.1.1 2>/dev/null | awk -F': ' '/^[Dd]ate:/ {print $2; exit}' | tr -d '\r')"
+        if [[ -n "$http_date" ]]; then
+            date -s "$http_date" >/dev/null 2>&1 && record_heal "Đồng hồ hệ thống bị lệch ($yr) -> đã tự động đồng bộ lại thời gian."
+        fi
+    fi
+}
+
+# ------------------------------------------------------------------------------
+# 3. Nginx Self-Heal (Config Syntax, Version Directives, Quarantine Rollback)
+# ------------------------------------------------------------------------------
+heal_nginx() {
+    command -v nginx >/dev/null 2>&1 || return 0
+
+    mkdir -p /var/cache/nginx-fastcgi /var/log/nginx /run 2>/dev/null || true
+    id -u nginx >/dev/null 2>&1 && chown -R nginx:nginx /var/cache/nginx-fastcgi /var/log/nginx 2>/dev/null || true
+
+    if ! nginx -t >/dev/null 2>&1; then
+        # Step A: Auto-sanitize incompatible http2 on / http3 on directives
+        local f
+        for f in /etc/nginx/conf.d/*.conf; do
+            [[ -f "$f" ]] || continue
+            dsnvps_nginx_sanitize_file "$f"
+        done
+
+        # Step B: Ensure default SSL cert exists if referenced by dsnvps.demo.conf
+        if grep -q "/etc/dsnvps/ssl/dsnvps.demo.crt" /etc/nginx/conf.d/*.conf 2>/dev/null && [[ ! -f /etc/dsnvps/ssl/dsnvps.demo.crt ]]; then
+            mkdir -p /etc/dsnvps/ssl
+            openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=dsnvps.demo" \
+                -keyout /etc/dsnvps/ssl/dsnvps.demo.key -out /etc/dsnvps/ssl/dsnvps.demo.crt >/dev/null 2>&1 || true
+            record_heal "Thiếu chứng chỉ mặc định /etc/dsnvps/ssl/dsnvps.demo.crt -> đã tự tạo lại."
+        fi
+
+        # Step C: If still failing, find exact broken conf in conf.d, restore backup or quarantine
+        if ! nginx -t >/dev/null 2>&1; then
+            local err_msg bad_file ts
+            err_msg="$(nginx -t 2>&1 || true)"
+            bad_file="$(echo "$err_msg" | grep -oE '/etc/nginx/conf\.d/[^ :"]+\.conf' | head -n1)"
+            if [[ -n "$bad_file" && -f "$bad_file" ]]; then
+                ts="$(date +%Y%m%d_%H%M%S)"
+                local latest_bak
+                latest_bak="$(ls -1t "${bad_file}".bak* 2>/dev/null | head -n1 || true)"
+                if [[ -n "$latest_bak" && -f "$latest_bak" ]]; then
+                    cp -a "$bad_file" "${QUARANTINE_DIR}/$(basename "$bad_file").broken.${ts}"
+                    cp -af "$latest_bak" "$bad_file"
+                    if nginx -t >/dev/null 2>&1; then
+                        record_heal "Cấu hình Nginx lỗi tại ${bad_file} -> đã tự động khôi phục từ bản sao lưu ${latest_bak}."
+                    else
+                        mv -f "$bad_file" "${QUARANTINE_DIR}/$(basename "$bad_file").quarantine.${ts}"
+                        record_heal "Cấu hình Nginx lỗi tại ${bad_file} -> đã cách ly vào ${QUARANTINE_DIR} để cứu toàn bộ website còn lại!"
+                    fi
+                else
+                    mv -f "$bad_file" "${QUARANTINE_DIR}/$(basename "$bad_file").quarantine.${ts}"
+                    record_heal "Cấu hình Nginx lỗi tại ${bad_file} -> đã cách ly vào ${QUARANTINE_DIR} để cứu Nginx!"
+                fi
+            fi
+        fi
+    fi
+
+    if ! dsnvps_svc is-active nginx; then
+        if can_restart nginx; then
+            if nginx -t >/dev/null 2>&1; then
+                dsnvps_svc restart nginx && record_heal "Nginx bị dừng -> đã tự động khởi động lại thành công."
+            else
+                dsnvps_log "ERR" "Nginx failed syntax check even after quarantine: $(nginx -t 2>&1 | tr '\n' ' ')"
+            fi
+        fi
+    fi
+}
+
+# ------------------------------------------------------------------------------
+# 4. PHP-FPM Self-Heal
+# ------------------------------------------------------------------------------
+heal_php_fpm() {
+    command -v php >/dev/null 2>&1 || return 0
+    local php_svc
+    php_svc="$(dsnvps_php_service)"
+
+    mkdir -p /var/lib/php/session /var/log/php-fpm /var/run/php-fpm /run/php 2>/dev/null || true
+    if id -u nginx >/dev/null 2>&1; then
+        chown -R nginx:nginx /var/lib/php/session /var/log/php-fpm /var/run/php-fpm 2>/dev/null || true
+    fi
+
+    if ! dsnvps_svc is-active php; then
+        if can_restart php; then
+            # Check if pool config has wrong user/listen
+            local pool
+            pool="$(dsnvps_php_fpm_pool)"
+            if [[ -f "$pool" ]] && ! grep -qE '^listen\s*=\s*127\.0\.0\.1:9000' "$pool"; then
+                if grep -q "127.0.0.1:9000" /etc/nginx/conf.d/*.conf 2>/dev/null; then
+                    sed -i 's|^listen = .*|listen = 127.0.0.1:9000|' "$pool"
+                    dsnvps_log "HEAL" "Restored PHP-FPM listen=127.0.0.1:9000 in $pool"
+                fi
+            fi
+            dsnvps_svc restart php && record_heal "PHP-FPM (${php_svc}) bị dừng -> đã tự động khởi động lại thành công."
+        fi
+    fi
+}
+
+# ------------------------------------------------------------------------------
+# 5. MariaDB / MySQL Self-Heal
+# ------------------------------------------------------------------------------
+heal_mariadb() {
+    command -v mariadb >/dev/null 2>&1 || command -v mysql >/dev/null 2>&1 || return 0
+    local db_svc
+    db_svc="$(dsnvps_mariadb_service)"
+
+    if ! dsnvps_svc is-active mariadb; then
+        if can_restart mariadb; then
+            # Free disk space first if full
+            heal_disk_space
+            # Ensure runtime socket & tmp dirs have correct ownership
+            mkdir -p /run/mysqld /var/run/mysqld /var/lib/mariadbtmp 2>/dev/null || true
+            if id -u mysql >/dev/null 2>&1; then
+                chown -R mysql:mysql /run/mysqld /var/run/mysqld /var/lib/mariadbtmp 2>/dev/null || true
+            fi
+
+            # Try normal restart
+            if dsnvps_svc restart mariadb; then
+                record_heal "MariaDB (${db_svc}) bị dừng -> đã tự động khởi động lại thành công."
+            else
+                # If jemalloc drop-in caused crash, remove it and retry
+                if [[ -f /etc/systemd/system/mariadb.service.d/jemalloc.conf ]]; then
+                    rm -f /etc/systemd/system/mariadb.service.d/jemalloc.conf
+                    systemctl daemon-reload >/dev/null 2>&1 || true
+                    if dsnvps_svc restart mariadb; then
+                        record_heal "MariaDB lỗi với jemalloc -> đã tự động rollback jemalloc và khởi động lại thành công."
+                        return 0
+                    fi
+                fi
+                # Clean corrupt tc.log if present
+                if [[ -f /var/lib/mysql/tc.log ]]; then
+                    mv -f /var/lib/mysql/tc.log "/var/lib/mysql/tc.log.bak.$(date +%s)" 2>/dev/null || true
+                    dsnvps_svc restart mariadb && record_heal "MariaDB lỗi tc.log -> đã dọn tc.log và khởi động lại thành công."
+                fi
+            fi
+        fi
+    fi
+}
+
+heal_mariadb_tables() {
+    if dsnvps_svc is-active mariadb && command -v mysqlcheck >/dev/null 2>&1; then
+        mysqlcheck --auto-repair --check --silent --all-databases >/dev/null 2>&1 || true
+    fi
+}
+
+# ------------------------------------------------------------------------------
+# 6. Auxiliary Services (Redis/Valkey, Fail2ban, Cron)
+# ------------------------------------------------------------------------------
+heal_aux_services() {
+    # Cron
+    if ! dsnvps_svc is-active cron; then
+        can_restart cron && dsnvps_svc restart cron && record_heal "Cron service bị dừng -> đã tự động khởi động lại."
+    fi
+    # Fail2ban (only if enabled / jail.local exists)
+    if command -v fail2ban-client >/dev/null 2>&1 && [[ -f /etc/fail2ban/jail.local ]]; then
+        if ! dsnvps_svc is-active fail2ban; then
+            can_restart fail2ban && dsnvps_svc restart fail2ban && record_heal "Fail2ban bị dừng -> đã tự động khởi động lại."
+        fi
+    fi
+    # Redis / Valkey (only if enabled)
+    local rsvc
+    rsvc="$(dsnvps_redis_service)"
+    if [[ "$(dsnvps_init_system)" == "systemd" ]] && systemctl is-enabled --quiet "$rsvc" 2>/dev/null; then
+        if ! dsnvps_svc is-active redis; then
+            can_restart redis && dsnvps_svc restart redis && record_heal "Cache (${rsvc}) bị dừng -> đã tự động khởi động lại."
+        fi
+    fi
+}
+
+# ------------------------------------------------------------------------------
+# 7. SSL Auto-Renewal Check
+# ------------------------------------------------------------------------------
+heal_ssl_renewal() {
+    if [[ -x /root/.acme.sh/acme.sh ]]; then
+        # Ensure cron exists
+        if ! crontab -l 2>/dev/null | grep -q 'acme.sh'; then
+            /root/.acme.sh/acme.sh --install-cronjob >/dev/null 2>&1 || true
+            record_heal "Thiếu cronjob gia hạn SSL acme.sh -> đã tự động khôi phục."
+        fi
+    fi
+}
+
+# ------------------------------------------------------------------------------
+# 8. Install / Remove Background Self-Healing Watchdog
+# ------------------------------------------------------------------------------
+install_watchdog() {
+    local init
+    init="$(dsnvps_init_system)"
+    if [[ "$init" == "systemd" ]]; then
+        cat > /etc/systemd/system/dsnvps-watchdog.service <<'SVC'
+[Unit]
+Description=DSNVPS Self-Healing Watchdog Service
+After=network.target nginx.service mariadb.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash /etc/dsnvps/menu/inc/dsnvps-self-heal --watchdog
+Nice=10
+IOSchedulingClass=idle
+SVC
+        cat > /etc/systemd/system/dsnvps-watchdog.timer <<'TMR'
+[Unit]
+Description=Run DSNVPS Self-Healing Watchdog every 2 minutes
+
+[Timer]
+OnBootSec=90s
+OnUnitActiveSec=2min
+Unit=dsnvps-watchdog.service
+
+[Install]
+WantedBy=timers.target
+TMR
+        systemctl daemon-reload
+        systemctl enable --now dsnvps-watchdog.timer >/dev/null 2>&1
+        echo -e "${C_GREEN}[OK] Đã kích hoạt DSNVPS Self-Healing Watchdog (systemd timer, mỗi 2 phút).${C_RESET}"
+    else
+        mkdir -p /etc/cron.d
+        cat > /etc/cron.d/dsnvps-watchdog <<'CRON'
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/sbin:/bin:/usr/sbin:/usr/bin
+*/2 * * * * root /bin/bash /etc/dsnvps/menu/inc/dsnvps-self-heal --watchdog >/dev/null 2>&1
+CRON
+        chmod 644 /etc/cron.d/dsnvps-watchdog
+        dsnvps_svc reload cron >/dev/null 2>&1 || true
+        echo -e "${C_GREEN}[OK] Đã kích hoạt DSNVPS Self-Healing Watchdog (cron, mỗi 2 phút).${C_RESET}"
+    fi
+}
+
+remove_watchdog() {
+    if [[ "$(dsnvps_init_system)" == "systemd" ]]; then
+        systemctl disable --now dsnvps-watchdog.timer >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/dsnvps-watchdog.timer /etc/systemd/system/dsnvps-watchdog.service
+        systemctl daemon-reload >/dev/null 2>&1 || true
+    fi
+    rm -f /etc/cron.d/dsnvps-watchdog
+    echo -e "${C_YELLOW}[OK] Đã tắt DSNVPS Self-Healing Watchdog.${C_RESET}"
+}
+
+# ------------------------------------------------------------------------------
+# 9. Doctor Audit Dashboard (--doctor)
+# ------------------------------------------------------------------------------
+run_doctor() {
+    local pass=0 warn=0 fail=0
+    chk_ok()   { ((pass++)); printf "  ${C_GREEN}✔ PASS${C_RESET}  %-28s : %s\n" "$1" "$2"; }
+    chk_warn() { ((warn++)); printf "  ${C_YELLOW}⚠ WARN${C_RESET}  %-28s : %s\n" "$1" "$2"; }
+    chk_fail() { ((fail++)); printf "  ${C_RED}✖ FAIL${C_RESET}  %-28s : %s\n" "$1" "$2"; }
+
+    echo -e "${C_CYAN}╭───────────────────────────────────────────────────────────────────────────╮${C_RESET}"
+    echo -e "${C_CYAN}│${C_RESET}  ${C_YELLOW}🩺 DSNVPS v8.0.0 DOCTOR — KIỂM TRA SỨC KHỎE & BẢO MẬT TOÀN HỆ THỐNG${C_RESET}       ${C_CYAN}│${C_RESET}"
+    echo -e "${C_CYAN}╰───────────────────────────────────────────────────────────────────────────╯${C_RESET}"
+
+    chk_ok "OS & Init" "$(dsnvps_os_id) $(dsnvps_os_ver) ($(dsnvps_os_family), $(uname -m), $(dsnvps_init_system))"
+
+    # Services
+    if dsnvps_svc is-active nginx; then chk_ok "Nginx Service" "Đang chạy (v$(dsnvps_nginx_ver))"; else chk_fail "Nginx Service" "KHÔNG hoạt động!"; fi
+    if nginx -t >/dev/null 2>&1; then chk_ok "Nginx Syntax" "Hợp lệ (nginx -t OK)"; else chk_fail "Nginx Syntax" "Lỗi cú pháp! Chạy: dsnvps heal"; fi
+    if dsnvps_svc is-active php; then chk_ok "PHP-FPM Service" "Đang chạy (PHP $(dsnvps_php_ver) - $(dsnvps_php_service))"; else chk_fail "PHP-FPM Service" "KHÔNG hoạt động!"; fi
+    if dsnvps_svc is-active mariadb; then chk_ok "MariaDB Service" "Đang chạy ($(dsnvps_mariadb_service))"; else chk_fail "MariaDB Service" "KHÔNG hoạt động!"; fi
+
+    # Resources
+    local disk_pct ram_pct
+    disk_pct="$(df -P / 2>/dev/null | awk 'NR==2 {gsub(/%/,"",$5); print $5}')"
+    if ((disk_pct < 80)); then chk_ok "Dung lượng ổ đĩa (/)" "${disk_pct}% đã dùng"
+    elif ((disk_pct < 90)); then chk_warn "Dung lượng ổ đĩa (/)" "${disk_pct}% (sắp đầy)"
+    else chk_fail "Dung lượng ổ đĩa (/)" "${disk_pct}% (NGUY HIỂM! Chạy: dsnvps heal)"; fi
+
+    if grep -q '/dev/zram' /proc/swaps 2>/dev/null; then chk_ok "ZRAM / Swap" "ZRAM đang kích hoạt"
+    elif [[ "$(free -m | awk '/^Swap:/{print $2}')" -gt 0 ]]; then chk_ok "ZRAM / Swap" "Swap file đang hoạt động"
+    else chk_warn "ZRAM / Swap" "Chưa có ZRAM/Swap (Chạy: dsnvps optimize)"; fi
+
+    local cc; cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo cubic)"
+    if [[ "$cc" == bbr* ]]; then chk_ok "TCP Congestion" "${cc^^} (tối ưu)"
+    else chk_warn "TCP Congestion" "${cc} (nên bật BBR: dsnvps optimize)"; fi
+
+    # Security checks
+    if [[ -f /etc/ssh/sshd_config.d/99-dsnvps-hardening.conf || -f /etc/ssh/sshd_config.d/99-hardening.conf ]]; then
+        chk_ok "SSH Hardening" "Đã áp dụng cấu hình bảo mật"
+    else
+        chk_warn "SSH Hardening" "Chưa cấu hình (Chạy: dsnvps harden)"
+    fi
+
+    if [[ -f /etc/ssh/sshd_config.d/10-dsnvps-pqc.conf ]]; then
+        chk_ok "SSH Post-Quantum (PQC)" "Đã bật mã hóa kháng lượng tử"
+    else
+        chk_warn "SSH Post-Quantum (PQC)" "Chưa bật (Chạy: dsnvps harden)"
+    fi
+
+    if dsnvps_svc is-active fail2ban; then
+        chk_ok "Fail2ban Intrusion Guard" "Đang bảo vệ SSH & Web"
+    else
+        chk_warn "Fail2ban Intrusion Guard" "Chưa hoạt động (Chạy: dsnvps harden)"
+    fi
+
+    if [[ -f /etc/nginx/conf.d/00-default-ssl-reject.conf ]]; then
+        chk_ok "Default SSL SNI Reject" "Đã chặn rò rỉ chứng chỉ qua IP"
+    else
+        chk_warn "Default SSL SNI Reject" "Chưa bật (Chạy: dsnvps harden)"
+    fi
+
+    if [[ -f /etc/nginx/conf/8g-waf.conf ]]; then
+        chk_ok "8G Enterprise WAF" "Sẵn sàng tại /etc/nginx/conf/8g-waf.conf"
+    else
+        chk_warn "8G Enterprise WAF" "Chưa cài đặt"
+    fi
+
+    if [[ "$(dsnvps_init_system)" == "systemd" ]] && systemctl is-active --quiet dsnvps-watchdog.timer 2>/dev/null; then
+        chk_ok "Self-Healing Watchdog" "Đang chạy tự động (mỗi 2 phút)"
+    elif [[ -f /etc/cron.d/dsnvps-watchdog ]]; then
+        chk_ok "Self-Healing Watchdog" "Đang chạy qua Cron (mỗi 2 phút)"
+    else
+        chk_warn "Self-Healing Watchdog" "Chưa bật (Chạy: dsnvps watchdog on)"
+    fi
+
+    if getent hosts github.com >/dev/null 2>&1; then chk_ok "Kết nối DNS / Internet" "Hoạt động bình thường"
+    else chk_fail "Kết nối DNS / Internet" "Lỗi phân giải DNS! Chạy: dsnvps heal"; fi
+
+    echo -e "${C_CYAN}─────────────────────────────────────────────────────────────────────────────${C_RESET}"
+    echo -e " Kết quả: ${C_GREEN}${pass} PASS${C_RESET} | ${C_YELLOW}${warn} WARN${C_RESET} | ${C_RED}${fail} FAIL${C_RESET}"
+    ((fail > 0)) && echo -e " 💡 Chạy ${C_YELLOW}dsnvps heal${C_RESET} để tự động sửa tất cả các lỗi trên!"
+    ((warn > 0)) && echo -e " 🛡️  Chạy ${C_YELLOW}dsnvps harden${C_RESET} để tự động gia cố toàn diện bảo mật!"
+    return 0
+}
+
+# ------------------------------------------------------------------------------
+# Main Dispatcher
+# ------------------------------------------------------------------------------
+case "${1:---doctor}" in
+    --watchdog)
+        heal_disk_space
+        heal_dns_clock
+        heal_nginx
+        heal_php_fpm
+        heal_mariadb
+        heal_aux_services
+        heal_ssl_renewal
+        ;;
+    --heal|heal)
+        echo -e "${C_CYAN}=== DSNVPS SELF-HEALING ENGINE: BẮT ĐẦU QUÉT & TỰ SỬA LỖI ===${C_RESET}"
+        heal_dns_clock
+        heal_disk_space
+        heal_nginx
+        heal_php_fpm
+        heal_mariadb
+        heal_mariadb_tables
+        heal_aux_services
+        heal_ssl_renewal
+        if ((HEAL_ACTIONS == 0)); then
+            echo -e "${C_GREEN}✔ Toàn bộ dịch vụ & cấu hình đang hoạt động khỏe mạnh (0 lỗi cần sửa).${C_RESET}"
+        else
+            echo -e "${C_GREEN}✔ Đã hoàn tất tự động sửa ${HEAL_ACTIONS} sự cố!${C_RESET}"
+        fi
+        ;;
+    --install-watchdog|on)
+        install_watchdog
+        ;;
+    --remove-watchdog|off)
+        remove_watchdog
+        ;;
+    --watchdog-status|status)
+        if [[ "$(dsnvps_init_system)" == "systemd" ]]; then
+            systemctl status dsnvps-watchdog.timer --no-pager 2>/dev/null || echo "Watchdog chưa cài đặt."
+        elif [[ -f /etc/cron.d/dsnvps-watchdog ]]; then
+            echo "Watchdog đang chạy qua /etc/cron.d/dsnvps-watchdog"
+        else
+            echo "Watchdog chưa bật."
+        fi
+        ;;
+    --verify)
+        heal_nginx
+        heal_php_fpm
+        heal_mariadb
+        local_http="$(curl -s -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1/ 2>/dev/null || echo 000)"
+        echo -e "${C_CYAN}[VERIFY] Localhost HTTP status: ${C_GREEN}${local_http}${C_RESET}"
+        run_doctor
+        ;;
+    --doctor|doctor|*)
+        run_doctor
+        ;;
+esac

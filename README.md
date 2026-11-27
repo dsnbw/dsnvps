@@ -1,73 +1,95 @@
-# DSNVPS v7.1.0 - Hệ Thống Quản Trị & Tối Ưu VPS Chuyên Nghiệp
+# DSNVPS v8.0.0 — Hệ Thống Quản Trị, Bảo Mật Tự Động & Tự Sửa Lỗi VPS Đa Nền Tảng
 
-Bộ công cụ quản trị VPS LEMP (Nginx + PHP-FPM + MariaDB) dòng lệnh **toàn diện, hiện đại, siêu nhẹ, 100% mã nguồn mở Clear-text Bash**, tích hợp sẵn công nghệ tối ưu máy chủ thế hệ mới (2026+) và bộ cài đặt đa hệ điều hành tự động sửa lỗi.
+Bộ công cụ quản trị máy chủ LEMP (**Nginx + PHP-FPM + MariaDB**) dòng lệnh **toàn diện, hiện đại, siêu nhẹ, 100% mã nguồn mở Clear-text Bash**, tích hợp cơ chế **tự sửa lỗi khi cài đặt & khi vận hành 24/7 (Self-Healing Watchdog)**, **tự động gia cố bảo mật cấp doanh nghiệp (Post-Quantum SSH, 8G WAF, Fail2ban, Default SSL SNI Reject)** và tương thích mọi hệ điều hành Linux.
 
 ---
 
-## Cài Đặt Nhanh (1 Dòng Lệnh)
+## Cài Đặt Nhanh (1 Dòng Lệnh — Tự Động Hóa 100%)
 
-### 1. Cài đặt tự động toàn bộ LEMP Stack + Tối ưu Server (Fresh VPS)
+### 1. Cài đặt tự động toàn bộ LEMP Stack + Bảo Mật + Tối Ưu + Watchdog (Fresh VPS)
 ```bash
 curl -sSL https://raw.githubusercontent.com/dsnbw/dsnvps/main/install.sh | sudo bash
 ```
 
-Hoặc tùy chọn phiên bản PHP, cổng quản trị, ngôn ngữ:
+Cài đặt không chạm (Zero-Touch / Unattended) với tùy chọn tùy biến:
 ```bash
 curl -sSL https://raw.githubusercontent.com/dsnbw/dsnvps/main/install.sh | sudo bash -s -- --auto --php 8.4 --port 34618 --lang vi
 ```
 
-### 2. Nâng cấp DSNVPS & Chạy Tối Ưu Hóa trên VPS đang chạy (giữ nguyên website/DB)
+### 2. Nâng cấp DSNVPS, Gia Cố Bảo Mật & Chạy Tối Ưu Hóa trên VPS đang chạy (giữ nguyên website/DB)
 ```bash
 curl -sSL https://raw.githubusercontent.com/dsnbw/dsnvps/main/install.sh | sudo bash -s -- --upgrade --auto
 ```
 
 ---
 
-## Hệ Điều Hành & Kiến Trúc Hỗ Trợ
+## Tương Thích Mọi Hệ Điều Hành & Kiến Trúc Linux
 
-| Hệ điều hành | Phiên bản | Kiến trúc |
-|---|---|---|
-| **Ubuntu** | 20.04, 22.04, 24.04, 26.04+ | `x86_64` & `ARM64` |
-| **Debian** | 11, 12, 13+ | `x86_64` & `ARM64` |
-| **AlmaLinux / Rocky / RHEL / Oracle Linux** | 8, 9, 10+ | `x86_64` & `ARM64` |
-
----
-
-## Các Kỹ Thuật Tối Ưu Hiện Đại (Tự Động Áp Dụng Khi Cài Đặt)
-
-- **Kernel & Network Tuning**: Tự động chọn thuật toán kiểm soát tắc nghẽn mới nhất (`bbr3` / `bbr2` / `bbr`) + `fq` qdisc, `tcp_fastopen=3`, `tcp_notsent_lowat=16384`, buffer QUIC/HTTP3, tối ưu `nf_conntrack`, `aio-max-nr`, `inotify`, giới hạn file descriptor `524288`.
-- **ZRAM Swap (`zstd`)**: Tạo Swap nén trực tiếp trên RAM (`zstd`, ưu tiên `prio=100`), đồng bộ `vm.swappiness=100`, `vm.page-cluster=0`, giảm ghi/xóa SSD/NVMe và chống OOM.
-- **MariaDB `jemalloc` + Auto-Tune**: Cài đặt `libjemalloc` qua systemd `LD_PRELOAD` (có auto-rollback an toàn), tự động tính `innodb_buffer_pool_size` theo RAM, nhận diện đường dẫn socket theo OS và đặt `innodb_io_capacity=2000` cho SSD/NVMe.
-- **OOM Score Protection**: Bảo vệ `sshd` (`-1000`), `mariadb` (`-600`), `nginx` (`-300`), `redis/valkey/memcached` (`-200`) khỏi bị Kernel OOM Killer đóng nhầm khi quá tải.
-- **PHP 8+ OPcache + Tracing JIT**: Tự động kích hoạt `opcache.jit=tracing`, cấp `jit_buffer_size` theo RAM thực tế (tự bảo vệ nếu RAM ≤ 1 GB hoặc đang cài ionCube), `realpath_cache_size=4096k`.
-- **Nginx Tối Đa Tốc Độ**: Nén kép **Brotli + Gzip**, `pcre_jit on`, `open_file_cache`, TLS 1.3 + `ssl_buffer_size 4k` + `0-RTT`, và **Nginx FastCGI Page Cache** + **Preload Sitemap Crawler**.
-- **Disk I/O & Log Cap**: Tự động gắn cờ `noatime` (và `logbsize=256k` cho XFS) vào `/etc/fstab`, bật `fstrim.timer`, tắt **Transparent Huge Pages (THP)**, giới hạn `systemd-journald` (100 MB disk / 20 MB RAM).
-- **Dọn Sạch Bloatware Tự Động**: Gỡ bỏ `snapd`, `fwupd`, `multipathd`, `ModemManager`, `udisks2`, `apport`, `open-vm-tools`, `packagekit`, `unattended-upgrades` và chặn cài lại `snapd`.
-- **Cài Đặt Tự Sửa Lỗi (Self-Healing)**: Tự xử lý khóa `apt/dpkg` treo, sửa lỗi đồng hồ/DNS, tạo swap tạm khi VPS RAM thấp (< 1 GB), xử lý xung đột cổng 80/443 (Apache/httpd/OLS), tự đặt SELinux Permissive trên RHEL, và bảo vệ cổng SSH hiện tại khi cấu hình Firewall.
+| Nhóm Hệ Điều Hành | Phiên Bản Hỗ Trợ | Trình Gói / Init | Kiến Trúc |
+|---|---|---|---|
+| **Ubuntu / Debian** (Mint, Pop!_OS, Armbian, Kali, Raspbian) | Ubuntu 18.04–26.04+, Debian 10–13+ | `apt` / `systemd` | `x86_64`, `ARM64`, `armv7l` |
+| **RHEL Family** (AlmaLinux, Rocky, Oracle, CentOS, Fedora, Amazon Linux) | EL 7, 8, 9, 10+, Fedora, AL2/AL2023 | `dnf` / `yum` / `systemd` | `x86_64`, `ARM64` |
+| **openSUSE / SLES** | Leap 15+, Tumbleweed, SLES | `zypper` / `systemd` | `x86_64`, `ARM64` |
+| **Arch Linux** (Manjaro, EndeavourOS) | Rolling Release | `pacman` / `systemd` | `x86_64`, `ARM64` |
+| **Alpine Linux** | 3.18+ | `apk` / `OpenRC` | `x86_64`, `ARM64` |
 
 ---
 
-## Hệ Thống Menu Quản Trị Toàn Diện (5 Nhóm – 43 Chức Năng)
+## Tính Năng Đột Phá Trên Phiên Bản v8.0.0
 
-1. **Website, Domain & SSL (1–10)**: Thêm/xóa website, Reverse Proxy, Fix Permission/Chown, Tiện ích WordPress/Flarum, WordPress Multisite, Let's Encrypt SSL, CloudFlare Origin SSL (15 năm), Xóa Cache CloudFlare, CloudFlare DDNS.
-2. **Database, Sao Lưu & Chuyển Server (11–18)**: Quản lý Database, Sao lưu/phục hồi Website & Database, phpMyAdmin & FileManager, Backup Cloud & Telegram (Google Drive, Dropbox, OneDrive), Chuyển VPS cũ sang DSNVPS, Resilio Sync, FTP.
-3. **Tăng Tốc, Cache & PHP (19–26)**: Server Turbo Optimizer, Nginx FastCGI Page Cache & Preload Sitemap, Zend OPcache, Clear VPS Caches, Redis/Memcached, Đổi phiên bản PHP (7.4–8.4), Tùy chỉnh PHP.INI, Chống DDoS & ModSecurity.
-4. **Bảo Mật & Tường Lửa (27–32)**: Security Pro (Quét mã độc **YARA Engine**, **7G WAF**, **Chặn Bot AI**, kiểm tra hạn SSL), Bảo mật Server/WP-Login, CSF Firewall, NFtables/IPtables Firewall, Chặn quốc gia GeoIP2, Auto-Check & Cảnh báo Telegram.
-5. **Hệ Thống & Tiện Ích (33–43)**: Giám sát Real-time **WTOP**, Thông tin VPS & Status, Swap & Log File, Cronjob, Timezone, Tiện ích mở rộng, VLESS VPN, Shortcut & Cập nhật hệ thống, Cập nhật DSNVPS (GitHub), Đổi ngôn ngữ (VI/EN), Lệnh CLI nhanh.
+### 1. Tự Sửa Lỗi Khi Cài Đặt & Khi Vận Hành 24/7 (Self-Healing Engine)
+- **Trong quá trình cài đặt**:
+  - Tự sửa lỗi phân giải DNS (bổ sung `1.1.1.1`/`8.8.8.8`), ưu tiên IPv4 (`/etc/gai.conf`), tự đồng bộ đồng hồ hệ thống khi bị lệch gây lỗi SSL.
+  - Tự sửa kho phần mềm EOL 404 (`old-releases.ubuntu.com`, `archive.debian.org`, `vault.centos.org`, `archive.mariadb.org`), tự nhập lại khóa GPG AlmaLinux 8 và gỡ khóa `apt`/`dpkg`/`dnf`/`pacman` bị treo.
+  - Tự động tạo Swap khẩn cấp khi VPS RAM < 1 GB, tự dọn xung đột cổng 80/443 (Apache/httpd/OLS/Caddy), tự cấu hình SELinux Permissive không ép reboot.
+  - Tự nhận diện phiên bản Nginx để xuất cú pháp `http2`/`http3`/`ssl_reject_handshake` tương thích 100%, không bao giờ gãy Nginx trên OS cũ hay mới.
+- **Trong quá trình hoạt động (`dsnvps-watchdog` chạy ngầm mỗi 2 phút)**:
+  - Giám sát liên tục **Nginx, PHP-FPM, MariaDB, Redis/Valkey, Fail2ban, Cron** với cơ chế giới hạn vòng lặp chống crash-loop.
+  - **Tự cứu Nginx khi lỗi cú pháp**: Chạy `nginx -t`, tự chuẩn hóa directive không tương thích, tự khôi phục từ bản `.bak` gần nhất hoặc cách ly file vhost lỗi vào `/etc/dsnvps/.quarantine/` để cứu toàn bộ website khác!
+  - **Tự cứu MariaDB**: Tự tạo thư mục socket/tmp, rollback `jemalloc` nếu xung đột, dọn `tc.log` lỗi và tự chạy `mysqlcheck --auto-repair`.
+  - **Tự giải phóng ổ cứng khi đầy ≥ 90%**: Tự vacuum `journald`, xả log phình to > 50MB, dọn cache tạm để tránh sập Database.
+  - **Khám sức khỏe & Tự sửa 1 lệnh**: `dsnvps doctor` và `dsnvps heal` kèm cảnh báo Telegram tức thì.
 
-### Lệnh CLI Nhanh
+### 2. Tự Động Gia Cố Bảo Mật Cấp Doanh Nghiệp (`dsnvps harden`)
+- **SSH Hardening & Kháng Lượng Tử (Post-Quantum KEX)**: Tự động phát hiện và ưu tiên `mlkem768x25519-sha256` / `sntrup761x25519-sha512` trên OpenSSH hỗ trợ; khóa đăng nhập mật khẩu rỗng, giới hạn `MaxAuthTries`, `LoginGraceTime`, idle timeout; kiểm tra `sshd -t` và tự rollback nếu xung đột (tuyệt đối không khóa nhầm cổng SSH).
+- **8G Enterprise WAF + HTTP Security Headers + AI Bot Blocker**: Tường lửa Nginx 8G chặn SQLi, XSS, LFI, RCE, webshell, file nhạy cảm (`.env`, `.git`, `.bak`), chặn bot AI & scraper (`GPTBot`, `ClaudeBot`, `Bytespider`, `DeepSeekBot`...).
+- **Default SSL SNI Reject (`00-default-ssl-reject.conf`)**: Chặn hoàn toàn việc quét IP lộ chứng chỉ SSL/tên miền trên cổng 443.
+- **Fail2ban Auto-Hardening**: Tự nhận diện Firewall backend (`nftables`/`ufw`/`firewalld`/`iptables`) và cổng SSH thực tế; khóa IP lũy tiến (1h → 2h → 24h) cho `sshd`, `nginx-http-auth`, `nginx-botsearch` và bộ lọc riêng `dsnvps-wp-login` bảo vệ `wp-login.php` & `xmlrpc.php`.
+- **PHP Hardening**: Mặc định tắt `expose_php`, `allow_url_include`, bật `session.cookie_httponly`, kèm công tắc 1 chạm chặn 18 hàm PHP nguy hiểm (`dsnvps php-harden on/off`).
+- **Kernel Security & Safe Default-Drop Firewall**: Bật SYN Cookies, Anti-Spoofing (`rp_filter`), tắt ICMP Redirect, khóa root MariaDB từ xa và tự động mở đúng cổng SSH/HTTP/HTTPS/Admin.
+
+### 3. Tối Ưu Hóa Hiệu Năng Thế Hệ Mới (2026+ Turbo Suite)
+- **Kernel & Network Tuning**: `bbr3`/`bbr2`/`bbr` + `fq` qdisc, `tcp_fastopen=3`, `tcp_notsent_lowat=16384`, buffer QUIC/HTTP3, tối ưu `nf_conntrack`, `nofile=524288`.
+- **ZRAM Swap (`zstd`)**: Nén trực tiếp trên RAM (`prio=100`), giảm hao mòn SSD/NVMe và chống OOM.
+- **MariaDB `jemalloc` + RAM Auto-Tune**: Tự tính `innodb_buffer_pool_size` theo RAM, hỗ trợ `libjemalloc` có auto-rollback.
+- **OOM Score Protection**: Bảo vệ `sshd`, `mariadb`, `nginx`, `redis/valkey` khỏi Kernel OOM Killer.
+- **PHP 8+ OPcache + Tracing JIT** & **Nginx Dual Compression (Brotli + Gzip)** & **FastCGI Page Cache + Preload Sitemap**.
+- **Trang Index Mặc Định Sạch Sẽ**: Tự động tạo trang **"Website đang xây dựng"** hiện đại, loại bỏ hoàn toàn thông tin cũ.
+
+---
+
+## Hệ Thống Menu Quản Trị (5 Nhóm – 43 Chức Năng) & Lệnh CLI Nhanh
+
 ```bash
-dsnvps                  # Mở Menu tương tác chính
-dsnvps status           # Xem nhanh thông số server & trạng thái tối ưu
-dsnvps top              # Giám sát tài nguyên Real-time (WTOP)
-dsnvps optimize         # Chạy 1-Click tối ưu toàn diện
-dsnvps clean-ram        # Xả bộ nhớ đệm RAM (PageCache/Dentries/Inodes)
-dsnvps restart          # Khởi động lại Nginx, PHP-FPM, MariaDB
-dsnvps list             # Liệt kê danh sách website trên server
-dsnvps ssl-check        # Kiểm tra hạn chứng chỉ SSL tất cả domain
-dsnvps scan-malware     # Quét mã độc WordPress bằng YARA Engine
-dsnvps preload          # Preload cache từ sitemap XML
-dsnvps wp-health        # Khám sức khỏe WordPress & kiểm tra Autoload DB
-dsnvps wp-clean         # Dọn rác Database WordPress & Optimize Table
-dsnvps help             # Hiển thị toàn bộ lệnh CLI
+dsnvps                      # Mở Menu tương tác chính
+dsnvps doctor               # Khám sức khỏe & kiểm tra bảo mật toàn hệ thống
+dsnvps heal                 # Tự động sửa lỗi dịch vụ, Nginx, DB, Disk, DNS
+dsnvps harden               # Tự động gia cố bảo mật 1-Click (SSH PQC, Fail2ban, 8G WAF)
+dsnvps watchdog [on|off|status]  # Bật/Tắt/Xem Watchdog tự phục hồi 24/7
+dsnvps repo-heal            # Tự sửa kho phần mềm EOL (Ubuntu/Debian/CentOS/MariaDB)
+dsnvps sysinfo              # Xem chi tiết phần cứng, ảo hóa, mạng IPv4/IPv6
+dsnvps status               # Xem nhanh thông số server & trạng thái tối ưu
+dsnvps top                  # Giám sát tài nguyên Real-time (WTOP)
+dsnvps optimize             # Chạy 1-Click tối ưu toàn diện
+dsnvps php-harden [on|off]  # Bật/Tắt chặn 18 hàm PHP nguy hiểm
+dsnvps clean-ram            # Xả bộ nhớ đệm RAM Linux
+dsnvps restart              # Khởi động lại Nginx, PHP-FPM, MariaDB (đa HĐH)
+dsnvps list                 # Liệt kê danh sách website trên server
+dsnvps ssl-check            # Kiểm tra hạn chứng chỉ SSL tất cả domain
+dsnvps scan-malware [dom]   # Quét mã độc WordPress bằng YARA Engine
+dsnvps preload [dom]        # Preload cache từ sitemap XML
+dsnvps wp-health [dom]      # Khám sức khỏe WordPress & kiểm tra Autoload DB
+dsnvps wp-clean [dom]       # Dọn rác Database WordPress & Optimize Table
+dsnvps fix-perm             # Sửa lỗi phân quyền Chown/Chmod
+dsnvps help                 # Hiển thị toàn bộ hướng dẫn CLI
 ```

@@ -434,8 +434,6 @@ return       301 https://$website\$request_uri;
 
 server {
 listen 443 ssl;
-http2 on;
-http3 on;
 server_name  $website_redirect;
 return       301 https://$website\$request_uri;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
@@ -445,8 +443,6 @@ ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;
 
 server {
 listen 443 ssl;
-http2 on;
-http3 on;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
 ssl_certificate_key /etc/nginx/paidssl/$website/$website.key;
 ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;
@@ -593,8 +589,6 @@ return       301 https://$website\$request_uri;
 }
 server {
 listen 443 ssl;
-http2 on;
-http3 on;
 server_name  $website_redirect;
 return       301 https://$website\$request_uri;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
@@ -603,8 +597,6 @@ ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;
 }
 server {
 listen 443 ssl;
-http2 on;
-http3 on;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
 ssl_certificate_key /etc/nginx/paidssl/$website/$website.key;
 ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;

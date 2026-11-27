@@ -1,7 +1,8 @@
 #!/bin/bash
-# Ensure bc is installed for calculations
+[[ -f /etc/dsnvps/menu/inc/dsnvps-common.sh ]] && . /etc/dsnvps/menu/inc/dsnvps-common.sh
+# Ensure bc is installed for calculations (cross-OS)
 if ! command -v bc &> /dev/null; then
-    apt-get install -y -qq bc
+    dsnvps_pkg_install bc >/dev/null 2>&1 || true
 fi
 
 # Get total RAM (MB)
@@ -61,7 +62,7 @@ elif [[ $svram -ge 901 && $svram -le 1300 ]]; then  # RAM ~1GB
     pmmaxrequests=300
     realpath_cache_size=4096k
     realpath_cache_ttl=14400
-elif [[ $svram -ge 1302 && $svram -le 1800 ]]; then
+elif [[ $svram -ge 1301 && $svram -le 1800 ]]; then
     pmstartservers=6
     pmminspareservers=3
     pmmaxspareservers=8
@@ -120,7 +121,9 @@ else
 fi
 
 # Tạo file cấu hình PHP-FPM
-cat > "/etc/php-fpm.d/www.conf" <<END
+PHP_WWW_CONF="$(dsnvps_php_fpm_pool 2>/dev/null || echo /etc/php-fpm.d/www.conf)"
+mkdir -p "$(dirname "$PHP_WWW_CONF")"
+cat > "$PHP_WWW_CONF" <<END
 [www]
 user = nginx
 group = nginx

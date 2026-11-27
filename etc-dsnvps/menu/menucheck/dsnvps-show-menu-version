@@ -2,17 +2,17 @@
 . /etc/dsnvps/menu/inc/dsnvps-common.sh
 
 clear
-ver="$(cat /etc/dsnvps/menu/inc/dsnvps.version 2>/dev/null || echo '7.1.0')"
+ver="$(cat /etc/dsnvps/menu/inc/dsnvps.version 2>/dev/null || echo '8.0.0')"
 ip_addr="${serverip:-$(hostname -I 2>/dev/null | awk '{print $1}')}"
-os_short="$(grep -oP '^PRETTY_NAME="\K[^"]+' /etc/os-release 2>/dev/null | sed 's/ LTS//' || echo Linux)"
+os_short="$(awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2); gsub(/ LTS/,"",$2); print $2; exit}' /etc/os-release 2>/dev/null || echo Linux)"
 ram_info="$(free -m | awk '/^Mem:/ {printf "%s/%sMB", $3, $2}')"
 tcp_cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo tcp)"
 zram_tag="OFF"; grep -q '/dev/zram' /proc/swaps 2>/dev/null && zram_tag="ZRAM"
 php_v="$(dsnvps_php_ver)"
 
 svc_badge() {
-    local name="$1" unit="$2"
-    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+    local name="$1" logical="$2"
+    if dsnvps_svc is-active "$logical"; then
         printf "${C_GREEN}%s:ON${C_RESET}" "$name"
     else
         printf "${C_RED}%s:OFF${C_RESET}" "$name"
@@ -20,13 +20,20 @@ svc_badge() {
 }
 
 s_ngx="$(svc_badge Nginx nginx)"
-s_php="$(svc_badge "PHP${php_v}" "$(dsnvps_php_service)")"
+s_php="$(svc_badge "PHP${php_v}" php)"
 s_db="$(svc_badge DB mariadb)"
+
+wd_badge="${C_YELLOW}Heal:OFF${C_RESET}"
+if [[ "$(dsnvps_init_system)" == "systemd" ]] && systemctl is-active --quiet dsnvps-watchdog.timer 2>/dev/null; then
+    wd_badge="${C_GREEN}Heal:ON${C_RESET}"
+elif [[ -f /etc/cron.d/dsnvps-watchdog ]]; then
+    wd_badge="${C_GREEN}Heal:ON${C_RESET}"
+fi
 
 dsnvps_menu_top
 printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" \
-    "$(dsnvps_pad_col "${C_YELLOW}★ DSNVPS v${ver}${C_RESET}  ${C_WHITE}| Hệ Thống Quản Trị & Tối Ưu VPS Chuyên Nghiệp${C_RESET}" 73)"
+    "$(dsnvps_pad_col "${C_YELLOW}★ DSNVPS v${ver}${C_RESET}  ${C_WHITE}| Universal Cross-OS Self-Healing VPS Suite${C_RESET}" 73)"
 printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" \
     "$(dsnvps_pad_col "IP: ${C_CYAN}${ip_addr}${C_RESET} | OS: ${os_short} | RAM: ${ram_info} | ${C_GREEN}${tcp_cc^^}${C_RESET}/${C_GREEN}${zram_tag}${C_RESET}" 73)"
 printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" \
-    "$(dsnvps_pad_col "Services: ${s_ngx}  ${s_php}  ${s_db}  | CLI: ${C_YELLOW}dsnvps help${C_RESET}" 73)"
+    "$(dsnvps_pad_col "Status: ${s_ngx} ${s_php} ${s_db} ${wd_badge} | CLI: ${C_YELLOW}dsnvps help${C_RESET}" 73)"

@@ -1774,10 +1774,8 @@ if [[ -s "/etc/dsnvps/.tmp/klaoxcypark" ]] && grep -Fxq "$website" /etc/dsnvps/.
             else
                 # Là domain chính → tạo redirect block
                 redirect_block="server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 server_name  $website_redirect;
 return       301 https://$website\$request_uri;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
@@ -1794,10 +1792,8 @@ ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;
         else
             # Là domain chính (domain.com, www.domain.com, domain.com.vn, www.domain.com.vn)
             redirect_block="server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 server_name  $website_redirect;
 return       301 https://$website\$request_uri;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
@@ -1821,10 +1817,8 @@ return       301 https://$website\$request_uri;
 }
 $redirect_block
 server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
 ssl_certificate_key /etc/nginx/paidssl/$website/$website.key;
 ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;
@@ -2010,10 +2004,8 @@ return       301 https://\$host\$request_uri;
 }
 $redirect_block
 server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
 ssl_certificate_key /etc/nginx/paidssl/$website/$website.key;
 ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;
@@ -2195,10 +2187,8 @@ END
             else
                 # Là domain chính → tạo redirect block
                 redirect_block="server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 server_name  $website_redirect;
 return       301 https://$website\$request_uri;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
@@ -2215,10 +2205,8 @@ ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;
         else
             # Là domain chính (domain.com, www.domain.com, domain.com.vn, www.domain.com.vn)
             redirect_block="server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 server_name  $website_redirect;
 return       301 https://$website\$request_uri;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
@@ -2242,10 +2230,8 @@ return       301 https://$website\$request_uri;
 }
  $redirect_block
 server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 ssl_certificate /etc/nginx/paidssl/$website/$website.crt;
 ssl_certificate_key /etc/nginx/paidssl/$website/$website.key;
 ssl_trusted_certificate /etc/nginx/paidssl/$website/$website.ca;

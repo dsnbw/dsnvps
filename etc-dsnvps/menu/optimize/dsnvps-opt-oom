@@ -1,5 +1,6 @@
 #!/bin/bash
 . /etc/dsnvps/menu/inc/dsnvps-common.sh
+[[ "$(dsnvps_init_system)" != "systemd" ]] && { echo -e "${C_YELLOW}[SKIP] OOM systemd drop-in chi ap dung cho systemd.${C_RESET}"; exit 0; }
 
 can_neg=1
 (printf -- '-1000' > /proc/self/oom_score_adj) 2>/dev/null || can_neg=0

@@ -24,7 +24,7 @@ BROT
 fi
 
 if nginx -t >/dev/null 2>&1; then
-    systemctl reload nginx >/dev/null 2>&1 || systemctl restart nginx >/dev/null 2>&1 || true
+    dsnvps_svc reload nginx >/dev/null 2>&1 || dsnvps_svc restart nginx >/dev/null 2>&1 || true
     rm -f "${NGINX_CONF}.bak.opt"
     echo -e "${C_GREEN}[OK] Nginx Dual Compression (Brotli+Gzip) & pcre_jit đã tối ưu.${C_RESET}"
 else

@@ -1,12 +1,12 @@
 #!/bin/bash
 . /etc/dsnvps/menu/inc/dsnvps-common.sh
 
-NGINX_CONF="/etc/nginx/nginx.conf"
-
 toggle_global_nginx_conf() {
     local conf_inc="$1"
     local label="$2"
-    local vhosts=(/etc/nginx/conf.d/*.conf)
+    local src_tpl="/etc/dsnvps/menu/inc/conf/$(basename "$conf_inc")"
+    [[ ! -f "$conf_inc" && -f "$src_tpl" ]] && cp -af "$src_tpl" "$conf_inc"
+
     echo -e "${C_CYAN}1) BẬT ${label} cho 1 Website${C_RESET}"
     echo -e "${C_CYAN}2) TẮT ${label} cho 1 Website${C_RESET}"
     echo -e "${C_CYAN}3) BẬT ${label} cho TẤT CẢ Website${C_RESET}"
@@ -21,7 +21,7 @@ toggle_global_nginx_conf() {
                     cp -a "$vfile" "${vfile}.bak.waf"
                     sed -i "s|server_name .*;|& \n\tinclude ${conf_inc};|" "$vfile"
                     if nginx -t >/dev/null 2>&1; then
-                        systemctl reload nginx; rm -f "${vfile}.bak.waf"
+                        dsnvps_svc reload nginx; rm -f "${vfile}.bak.waf"
                         echo -e "${C_GREEN}[OK] Đã BẬT ${label} cho ${dom}.${C_RESET}"
                     else
                         mv -f "${vfile}.bak.waf" "$vfile"
@@ -32,7 +32,7 @@ toggle_global_nginx_conf() {
                 fi
             else
                 sed -i "\|${conf_inc}|d" "$vfile"
-                nginx -t >/dev/null 2>&1 && systemctl reload nginx
+                dsnvps_nginx_safe_reload
                 echo -e "${C_YELLOW}[OK] Đã TẮT ${label} cho ${dom}.${C_RESET}"
             fi
             ;;
@@ -46,7 +46,7 @@ toggle_global_nginx_conf() {
                     if nginx -t >/dev/null 2>&1; then rm -f "${vf}.bak.waf"; else mv -f "${vf}.bak.waf" "$vf"; fi
                 fi
             done
-            nginx -t >/dev/null 2>&1 && systemctl reload nginx
+            dsnvps_nginx_safe_reload
             echo -e "${C_GREEN}[OK] Đã BẬT ${label} cho tất cả website.${C_RESET}"
             ;;
         4)
@@ -55,13 +55,14 @@ toggle_global_nginx_conf() {
                 vf="/etc/nginx/conf.d/${d}.conf"
                 sed -i "\|${conf_inc}|d" "$vf"
             done
-            nginx -t >/dev/null 2>&1 && systemctl reload nginx
+            dsnvps_nginx_safe_reload
             echo -e "${C_YELLOW}[OK] Đã TẮT ${label} cho tất cả website.${C_RESET}"
             ;;
     esac
 }
 
 case "${1:-}" in
-    waf) toggle_global_nginx_conf "/etc/nginx/conf/7g-waf.conf" "7G WAF Firewall" ;;
+    waf|8g) toggle_global_nginx_conf "/etc/nginx/conf/8g-waf.conf" "8G Enterprise WAF Firewall" ;;
+    headers) toggle_global_nginx_conf "/etc/nginx/conf/security-headers.conf" "HTTP Security Headers" ;;
     aibots) toggle_global_nginx_conf "/etc/nginx/conf/block-ai-bots.conf" "Chặn Bot AI & Scraper" ;;
 esac

@@ -1,0 +1,113 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0 - Cross-OS Fail2ban Auto-Hardening (SSH, Nginx, WordPress)
+# Features:
+#   - Auto-detects active SSH port, Admin port, and firewall backend (nftables/ufw/firewalld/iptables)
+#   - Progressive exponential ban (1h -> 2h -> 4h -> up to 24h)
+#   - Protects SSH, Nginx HTTP Auth, Nginx Bot Search, WordPress wp-login & xmlrpc
+#   - Syntax validation via fail2ban-client -t with safe rollback
+# ==============================================================================
+set -u
+[[ -f /etc/dsnvps/menu/inc/dsnvps-common.sh ]] && . /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+if ! command -v fail2ban-client >/dev/null 2>&1; then
+    echo -e "${C_CYAN}[INFO] Đang cài đặt Fail2ban...${C_RESET}"
+    dsnvps_pkg_install fail2ban >/dev/null 2>&1 || {
+        echo -e "${C_YELLOW}[WARN] Không thể cài đặt fail2ban trên hệ điều hành này -> bỏ qua.${C_RESET}"
+        exit 0
+    }
+fi
+
+# Detect active SSH port safely
+ssh_port="$(ss -tlnp 2>/dev/null | awk '/sshd/ {print $4}' | grep -oE '[0-9]+$' | head -n1)"
+[[ -z "$ssh_port" ]] && ssh_port="$(grep -E '^[[:space:]]*Port[[:space:]]+[0-9]+' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | awk '{print $2}' | tail -n1)"
+[[ -z "$ssh_port" ]] && ssh_port=22
+
+admin_port="${priport:-34618}"
+
+# Detect best banaction for current OS/Firewall
+ban_action="iptables-multiport"
+ban_all="iptables-allports"
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+    ban_action="ufw"
+    ban_all="ufw"
+elif command -v nft >/dev/null 2>&1 && [[ -f /etc/fail2ban/action.d/nftables-multiport.conf ]]; then
+    ban_action="nftables-multiport"
+    ban_all="nftables-allports"
+elif command -v firewall-cmd >/dev/null 2>&1 && dsnvps_svc is-active firewalld; then
+    ban_action="firewallcmd-rich-rules"
+    ban_all="firewallcmd-rich-rules"
+fi
+
+# Detect backend (systemd vs auto)
+f2b_backend="auto"
+[[ "$(dsnvps_init_system)" == "systemd" ]] && f2b_backend="systemd"
+
+# Create custom WordPress wp-login & xmlrpc brute-force filter
+mkdir -p /etc/fail2ban/filter.d
+cat > /etc/fail2ban/filter.d/dsnvps-wp-login.conf <<'WPFLT'
+[Definition]
+failregex = ^<HOST> .* "(POST|GET) /wp-login\.php
+            ^<HOST> .* "POST /xmlrpc\.php
+ignoreregex =
+WPFLT
+
+# Ensure nginx log exists so fail2ban jails don't fail on missing file
+mkdir -p /var/log/nginx
+touch /var/log/nginx/error.log /var/log/nginx/access.log
+
+JAIL_LOCAL="/etc/fail2ban/jail.local"
+[[ -f "$JAIL_LOCAL" ]] && cp -a "$JAIL_LOCAL" "${JAIL_LOCAL}.bak.dsnvps"
+
+cat > "$JAIL_LOCAL" <<JAIL
+# DSNVPS v8.0.0 - Auto-Hardened Fail2ban Configuration
+[DEFAULT]
+ignoreip = 127.0.0.1/8 ::1
+bantime = 1h
+bantime.increment = true
+bantime.factor = 2
+bantime.maxtime = 24h
+findtime = 10m
+maxretry = 5
+banaction = ${ban_action}
+banaction_allports = ${ban_all}
+
+[sshd]
+enabled = true
+port = ${ssh_port}
+backend = ${f2b_backend}
+maxretry = 5
+
+[nginx-http-auth]
+enabled = true
+port = http,https,${admin_port}
+logpath = /var/log/nginx/error.log
+maxretry = 5
+
+[nginx-botsearch]
+enabled = true
+port = http,https
+logpath = /var/log/nginx/error.log
+maxretry = 3
+
+[dsnvps-wp-login]
+enabled = true
+port = http,https
+filter = dsnvps-wp-login
+logpath = /var/log/nginx/access.log
+          /home/*/logs/access_log
+maxretry = 10
+findtime = 5m
+bantime = 2h
+JAIL
+
+if fail2ban-client -t >/dev/null 2>&1; then
+    rm -f "${JAIL_LOCAL}.bak.dsnvps"
+    dsnvps_svc enable-now fail2ban || dsnvps_svc restart fail2ban || true
+    echo -e "${C_GREEN}[OK] Fail2ban đã cấu hình & kích hoạt (Backend: ${ban_action}, SSH: ${ssh_port}, Jails: sshd/nginx/wp-login).${C_RESET}"
+else
+    if [[ -f "${JAIL_LOCAL}.bak.dsnvps" ]]; then
+        mv -f "${JAIL_LOCAL}.bak.dsnvps" "$JAIL_LOCAL"
+    fi
+    echo -e "${C_YELLOW}[WARN] Fail2ban test lỗi cú pháp -> đã rollback cấu hình gốc.${C_RESET}"
+fi

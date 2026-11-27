@@ -1,0 +1,86 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0 - PHP Hardening (Dangerous Functions & Secure Directives)
+# Inspired by WPTangToc OLS PHP security controls, adapted for PHP-FPM across OS
+# Usage: dsnvps-php-hardening [--on | --off | --baseline | --status]
+# ==============================================================================
+set -u
+[[ -f /etc/dsnvps/menu/inc/dsnvps-common.sh ]] && . /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+DANGEROUS_FUNCS="exec,system,passthru,shell_exec,dl,show_source,posix_kill,posix_mkfifo,posix_getpwuid,posix_setpgid,posix_setsid,posix_setuid,posix_setgid,posix_seteuid,posix_setegid,posix_uname,proc_open,popen"
+
+collect_php_inis() {
+    local files=()
+    local f
+    for f in /etc/php/*/fpm/php.ini /etc/php.ini /etc/php*/php.ini /etc/php/php.ini; do
+        [[ -f "$f" ]] || continue
+        local real; real="$(readlink -f "$f" 2>/dev/null || echo "$f")"
+        [[ " ${files[*]} " == *" ${real} "* ]] || files+=("$real")
+    done
+    printf '%s\n' "${files[@]}"
+}
+
+apply_baseline() {
+    local ini
+    while IFS= read -r ini; do
+        [[ -f "$ini" ]] || continue
+        sed -i -E 's/^;?\s*expose_php\s*=.*/expose_php = Off/' "$ini"
+        sed -i -E 's/^;?\s*allow_url_include\s*=.*/allow_url_include = Off/' "$ini"
+        sed -i -E 's/^;?\s*session\.cookie_httponly\s*=.*/session.cookie_httponly = 1/' "$ini"
+        grep -qE '^expose_php\s*=' "$ini" || echo "expose_php = Off" >> "$ini"
+        grep -qE '^allow_url_include\s*=' "$ini" || echo "allow_url_include = Off" >> "$ini"
+    done < <(collect_php_inis)
+    dsnvps_svc reload php >/dev/null 2>&1 || true
+    echo -e "${C_GREEN}[OK] Đã áp dụng cấu hình bảo mật nền PHP (expose_php=Off, allow_url_include=Off, httponly=1).${C_RESET}"
+}
+
+toggle_disable_funcs() {
+    local action="$1" ini
+    while IFS= read -r ini; do
+        [[ -f "$ini" ]] || continue
+        sed -i '/^disable_functions[[:space:]]*=/d' "$ini"
+        if [[ "$action" == "on" ]]; then
+            echo "disable_functions = ${DANGEROUS_FUNCS}" >> "$ini"
+        fi
+    done < <(collect_php_inis)
+    apply_baseline >/dev/null 2>&1 || true
+    dsnvps_svc restart php >/dev/null 2>&1 || true
+    if [[ "$action" == "on" ]]; then
+        echo -e "${C_GREEN}[OK] Đã BẬT chặn 18 hàm PHP nguy hiểm (exec, system, shell_exec, passthru, popen...).${C_RESET}"
+    else
+        echo -e "${C_YELLOW}[OK] Đã TẮT chặn hàm PHP (cho phép chạy plugin cần exec/shell_exec).${C_RESET}"
+    fi
+}
+
+show_status() {
+    local ini
+    echo -e "${C_CYAN}=== TRẠNG THÁI BẢO MẬT PHP ===${C_RESET}"
+    while IFS= read -r ini; do
+        [[ -f "$ini" ]] || continue
+        local exp dis
+        exp="$(grep -E '^expose_php' "$ini" | tail -n1 || echo 'chưa đặt')"
+        dis="$(grep -E '^disable_functions' "$ini" | tail -n1 || echo 'chưa chặn')"
+        echo "  File: ${ini}"
+        echo "    ${exp}"
+        echo "    ${dis:0:90}"
+    done < <(collect_php_inis)
+}
+
+case "${1:-menu}" in
+    --baseline|baseline) apply_baseline ;;
+    --on|on) toggle_disable_funcs on ;;
+    --off|off) toggle_disable_funcs off ;;
+    --status|status) show_status ;;
+    *)
+        show_status
+        echo ""
+        echo " 1) BẬT chặn hàm PHP nguy hiểm + Bảo mật nền (Khuyên dùng)"
+        echo " 2) TẮT chặn hàm PHP nguy hiểm (chỉ giữ expose_php=Off)"
+        echo " 0) Quay lại"
+        read -r -p "Chọn [0-2]: " act
+        case "$act" in
+            1) toggle_disable_funcs on ;;
+            2) toggle_disable_funcs off ;;
+        esac
+        ;;
+esac

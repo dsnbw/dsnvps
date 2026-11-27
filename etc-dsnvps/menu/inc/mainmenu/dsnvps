@@ -6,11 +6,10 @@ if [ "$(id -u)" != "0" ]; then
     exit 1
 fi
 
-vercheck=$(grep -oP '^VERSION_ID="?(\d+)' /etc/os-release | grep -oP '\d+')
-if [ "${vercheck:-24}" -lt 10 ]; then
-    FWtables=IP
-else
+if command -v nft >/dev/null 2>&1; then
     FWtables=NF
+else
+    FWtables=IP
 fi
 
 while true; do
@@ -45,17 +44,17 @@ while true; do
         dsnvps_menu_row "22) Clear Server Caches"         "26) Anti-DDoS & ModSecurity"
 
         dsnvps_menu_full_sep
-        dsnvps_menu_section "SECURITY & FIREWALL"
+        dsnvps_menu_section "SECURITY, HARDENING & SELF-HEALING"
         dsnvps_menu_sep
-        dsnvps_menu_row "${C_GREEN}27) Security Pro (YARA/7G/AI)${C_RESET}" "30) ${FWtables}tables Firewall Manager"
+        dsnvps_menu_row "${C_GREEN}27) Security Pro (8G/PQC/F2B)${C_RESET}" "30) ${FWtables}tables Firewall Manager"
         dsnvps_menu_row "28) Server & Website Security"   "31) Country Access (GeoIP2)"
         dsnvps_menu_row "29) CSF Firewall Manager"        "32) Auto-Check & Telegram Alert"
 
         dsnvps_menu_full_sep
-        dsnvps_menu_section "SYSTEM & UTILITIES"
+        dsnvps_menu_section "SYSTEM, DOCTOR & UTILITIES"
         dsnvps_menu_sep
         dsnvps_menu_row "${C_CYAN}33) Realtime Monitor (WTOP)${C_RESET}" "39) VLESS VPN Setup"
-        dsnvps_menu_row "34) Server Info & Status"        "40) Shortcut & System Update"
+        dsnvps_menu_row "${C_CYAN}34) SysInfo & Doctor Self-Heal${C_RESET}" "40) Shortcut & System Update"
         dsnvps_menu_row "35) Swap & Log File Manager"     "41) Update DSNVPS (GitHub)"
         dsnvps_menu_row "36) Cronjob Manager"             "42) Language (VI / EN)"
         dsnvps_menu_row "37) Server Timezone"             "43) CLI Commands (dsnvps help)"
@@ -89,17 +88,17 @@ while true; do
         dsnvps_menu_row "22) Clear VPS Caches (PHP...)"  "26) Chống DDoS Web & ModSec"
 
         dsnvps_menu_full_sep
-        dsnvps_menu_section "BẢO MẬT & TƯỜNG LỬA"
+        dsnvps_menu_section "BẢO MẬT, GIA CỐ & TỰ SỬA LỖI"
         dsnvps_menu_sep
-        dsnvps_menu_row "${C_GREEN}27) Security Pro (YARA/7G/AI)${C_RESET}" "30) Quản Lý ${FWtables}tables Firewall"
+        dsnvps_menu_row "${C_GREEN}27) Security Pro (8G/PQC/F2B)${C_RESET}" "30) Quản Lý ${FWtables}tables Firewall"
         dsnvps_menu_row "28) Bảo Mật Server & Website"    "31) Chặn Quốc Gia (GeoIP2)"
         dsnvps_menu_row "29) Quản Lý CSF Firewall"        "32) Auto-Check & Cảnh Báo Tele"
 
         dsnvps_menu_full_sep
-        dsnvps_menu_section "HỆ THỐNG & TIỆN ÍCH"
+        dsnvps_menu_section "HỆ THỐNG, DOCTOR & TIỆN ÍCH"
         dsnvps_menu_sep
         dsnvps_menu_row "${C_CYAN}33) Giám Sát Real-time (WTOP)${C_RESET}" "39) Cài Đặt & Cấu Hình VLESS VPN"
-        dsnvps_menu_row "34) Thông Tin VPS & Status"      "40) Shortcut & Cập Nhật System"
+        dsnvps_menu_row "${C_CYAN}34) Thông Tin VPS & Doctor Heal${C_RESET}" "40) Shortcut & Cập Nhật System"
         dsnvps_menu_row "35) Quản Lý Swap & Log File"     "41) Cập Nhật DSNVPS (GitHub)"
         dsnvps_menu_row "36) Quản Lý Cronjob"             "42) Chuyển Ngôn Ngữ (VI / EN)"
         dsnvps_menu_row "37) Cài Đặt Múi Giờ Timezone"    "43) Lệnh Nhanh CLI (dsnvps help)"
@@ -142,7 +141,18 @@ while true; do
         31) clear && /etc/dsnvps/menu/dsnvps-nginx-geoip2-menu;;
         32) /etc/dsnvps/menu/dsnvps-auto-check-login-nginx-mysql-php-send-telegram;;
         33) /etc/dsnvps/menu/dsnvps-wtop;;
-        34) /etc/dsnvps/menu/dsnvps-kiem-tra-server-status-va-thong-tin-server-info;;
+        34)
+            clear
+            /etc/dsnvps/menu/dsnvps-sysinfo
+            echo ""
+            /etc/dsnvps/menu/inc/dsnvps-self-heal --doctor
+            echo ""
+            read -r -p "Nhấn [h] để chạy Self-Heal tự sửa lỗi, [s] để xem Server Status cũ, hoặc [Enter] để quay lại: " act34
+            case "$act34" in
+                h|H) /etc/dsnvps/menu/inc/dsnvps-self-heal --heal; read -r -p "Nhấn [Enter]..." ;;
+                s|S) /etc/dsnvps/menu/dsnvps-kiem-tra-server-status-va-thong-tin-server-info ;;
+            esac
+            ;;
         35) /etc/dsnvps/menu/dsnvps-quan-ly-swap-va-log-file-menu;;
         36) /etc/dsnvps/menu/crontab/dsnvps-cronjob-2-version-menu;;
         37) clear && /etc/dsnvps/menu/dsnvps-thay-doi-thong-tin-thoi-gian;;

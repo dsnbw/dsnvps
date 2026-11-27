@@ -342,8 +342,6 @@ return       301 https://$subdomain.$websiteOK\$request_uri;
 }
 server {
 listen 443 ssl;
-http2 on;
-http3 on;
 ssl_certificate /etc/nginx/auth-acme/$subdomain.$websiteOK/$subdomain.$websiteOK.crt;
 ssl_certificate_key /etc/nginx/auth-acme/$subdomain.$websiteOK/$subdomain.$websiteOK.key;
 ssl_trusted_certificate /etc/nginx/auth-acme/$subdomain.$websiteOK/$subdomain.$websiteOK.ca;

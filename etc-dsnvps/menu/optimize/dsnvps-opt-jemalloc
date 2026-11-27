@@ -1,5 +1,6 @@
 #!/bin/bash
 . /etc/dsnvps/menu/inc/dsnvps-common.sh
+[[ "$(dsnvps_init_system)" != "systemd" ]] && { echo -e "${C_YELLOW}[SKIP] MariaDB jemalloc drop-in chi ap dung cho systemd.${C_RESET}"; exit 0; }
 
 find_jemalloc() {
     local arch; arch="$(uname -m)"
@@ -19,7 +20,7 @@ find_jemalloc() {
 
 JEMALLOC_SO="$(find_jemalloc || true)"
 if [[ -z "$JEMALLOC_SO" ]]; then
-    dsnvps_pkg_install libjemalloc2 >/dev/null 2>&1 || true
+    dsnvps_pkg_install libjemalloc2 >/dev/null 2>&1 || dsnvps_pkg_install jemalloc >/dev/null 2>&1 || true
     JEMALLOC_SO="$(find_jemalloc || true)"
 fi
 

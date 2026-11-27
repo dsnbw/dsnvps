@@ -35,7 +35,7 @@ ZRAM
         systemctl enable zramswap.service >/dev/null 2>&1 || true
         systemctl restart zramswap.service >/dev/null 2>&1 || true
     fi
-else
+elif [[ "$(dsnvps_os_family)" == "rhel" ]]; then
     dsnvps_pkg_install zram-generator >/dev/null 2>&1 || true
     if rpm -q zram-generator >/dev/null 2>&1; then
         cat > /etc/systemd/zram-generator.conf <<ZGEN

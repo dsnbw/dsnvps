@@ -1,0 +1,82 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0 - Comprehensive System, Hardware, Network & Security Info
+# Inspired by WPTangToc OLS system analyzer, adapted for all Linux distros
+# ==============================================================================
+. /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+clear
+echo -e "${C_CYAN}Đang thu thập thông tin máy chủ...${C_RESET}"
+
+# Virtualization detection (3-layer fallback)
+virt=""
+if command -v virt-what >/dev/null 2>&1; then
+    virt="$(virt-what 2>/dev/null | tr '\n' ' ' | xargs)"
+fi
+if [[ -z "$virt" ]] && command -v systemd-detect-virt >/dev/null 2>&1; then
+    v="$(systemd-detect-virt 2>/dev/null || true)"
+    [[ -n "$v" && "$v" != "none" ]] && virt="$v"
+fi
+if [[ -z "$virt" && -r /sys/class/dmi/id/product_name ]]; then
+    p="$(tr '[:upper:]' '[:lower:]' < /sys/class/dmi/id/product_name 2>/dev/null || true)"
+    case "$p" in
+        *kvm*|*qemu*|*proxmox*) virt="KVM" ;;
+        *vmware*) virt="VMware" ;;
+        *xen*) virt="Xen" ;;
+        *amazon*|*ec2*) virt="AWS EC2" ;;
+        *google*) virt="Google Cloud" ;;
+        *virtualbox*) virt="VirtualBox" ;;
+    esac
+fi
+[[ -z "$virt" ]] && virt="Dedicated / Bare-Metal"
+
+os_pretty="$(awk -F= '/^PRETTY_NAME=/{gsub(/"/,"",$2); print $2; exit}' /etc/os-release 2>/dev/null || uname -o)"
+kernel_v="$(uname -r)"
+arch_v="$(uname -m)"
+cpu_model="$(awk -F: '/model name/{print $2; exit}' /proc/cpuinfo 2>/dev/null | xargs)"
+[[ -z "$cpu_model" ]] && cpu_model="$(lscpu 2>/dev/null | awk -F: '/Model name/{print $2; exit}' | xargs)"
+cpu_cores="$(dsnvps_cpu_cores)"
+cpu_aes="Không"; grep -qiw aes /proc/cpuinfo 2>/dev/null && cpu_aes="Có (AES-NI)"
+cpu_avx="Không"; grep -qiw avx2 /proc/cpuinfo 2>/dev/null && cpu_avx="Có (AVX2)" || { grep -qiw avx /proc/cpuinfo 2>/dev/null && cpu_avx="Có (AVX)"; }
+
+ram_total="$(free -m | awk '/^Mem:/{print $2}')"
+ram_used="$(free -m | awk '/^Mem:/{print $3}')"
+swap_total="$(free -m | awk '/^Swap:/{print $2}')"
+swap_used="$(free -m | awk '/^Swap:/{print $3}')"
+zram_txt="OFF"
+if grep -q '/dev/zram' /proc/swaps 2>/dev/null; then
+    zram_txt="ON ($(awk '/zram/{sum+=$3} END{printf "%.0fMB", sum/1024}' /proc/swaps))"
+fi
+
+disk_info="$(df -h / | awk 'NR==2 {printf "%s / %s (%s)", $3, $2, $5}')"
+uptime_txt="$(uptime -p 2>/dev/null || awk '{printf "%dd %dh %dm", $1/86400, ($1%86400)/3600, ($1%3600)/60}' /proc/uptime)"
+load_txt="$(awk '{print $1, $2, $3}' /proc/loadavg 2>/dev/null)"
+
+ipv4="$(curl -4 -sf --max-time 3 https://ifconfig.me 2>/dev/null || curl -4 -sf --max-time 3 https://api.ipify.org 2>/dev/null || echo 'N/A')"
+ipv6="$(curl -6 -sf --max-time 3 https://ifconfig.me 2>/dev/null || echo 'Không')"
+tcp_cc="$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null || echo N/A)"
+
+ngx_v="$(dsnvps_nginx_ver)"
+php_v="$(php -v 2>/dev/null | awk 'NR==1{print $2}' || echo N/A)"
+db_v="$(mariadb --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || mysql --version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || echo N/A)"
+dsn_v="$(cat /etc/dsnvps/menu/inc/dsnvps.version 2>/dev/null || echo '8.0.0')"
+dom_cnt="$(dsnvps_list_domains | wc -l | xargs)"
+
+clear
+echo -e "${C_CYAN}╭───────────────────────────────────────────────────────────────────────────╮${C_RESET}"
+printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" "$(dsnvps_pad_col "${C_YELLOW}★ THÔNG TIN HỆ THỐNG & PHẦN CỨNG — DSNVPS v${dsn_v}${C_RESET}" 73)"
+echo -e "${C_CYAN}├───────────────────────────────────────────────────────────────────────────┤${C_RESET}"
+printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" "$(dsnvps_pad_col "${C_GREEN}▸ HỆ ĐIỀU HÀNH & PHẦN MỀM LÕI${C_RESET}" 73)"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "OS / Family" "${os_pretty} (${arch_v}, $(dsnvps_init_system))"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Kernel / Ảo hóa" "${kernel_v} | ${virt}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "LEMP Stack" "Nginx ${ngx_v} | PHP ${php_v} | MariaDB ${db_v}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Website đang chạy" "${dom_cnt} website"
+echo -e "${C_CYAN}├───────────────────────────────────────────────────────────────────────────┤${C_RESET}"
+printf " ${C_CYAN}│${C_RESET} %s ${C_CYAN}│${C_RESET}\n" "$(dsnvps_pad_col "${C_GREEN}▸ TÀI NGUYÊN PHẦN CỨNG & MẠNG${C_RESET}" 73)"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "CPU" "${cpu_model:-Unknown} (${cpu_cores} cores)"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "CPU Flags" "AES: ${cpu_aes} | AVX: ${cpu_avx}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "RAM / Swap / ZRAM" "${ram_used}/${ram_total}MB | Swap: ${swap_used}/${swap_total}MB | ZRAM: ${zram_txt}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Disk (/) & Load" "${disk_info} | Load: ${load_txt}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "Uptime" "${uptime_txt}"
+printf " ${C_CYAN}│${C_RESET}   %-18s : %s\n" "IPv4 / IPv6 / TCP" "${ipv4} | IPv6: ${ipv6} | ${tcp_cc^^}"
+echo -e "${C_CYAN}╰───────────────────────────────────────────────────────────────────────────╯${C_RESET}"

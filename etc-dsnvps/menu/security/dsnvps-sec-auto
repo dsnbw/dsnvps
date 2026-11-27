@@ -1,0 +1,145 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0 - Automated Enterprise Security Hardening Suite (1-Click)
+# Automatically runs on install & via `dsnvps harden`
+# Safe by design: preserves active SSH port, validates configs before reload,
+# never breaks existing websites or locks out admins.
+# ==============================================================================
+set -u
+[[ -f /etc/dsnvps/menu/inc/dsnvps-common.sh ]] && . /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+echo -e "${C_CYAN}=========================================================================${C_RESET}"
+echo -e "${C_YELLOW}     DSNVPS v8.0.0 — TỰ ĐỘNG GIA CỐ BẢO MẬT TOÀN DIỆN (AUTO-HARDEN)${C_RESET}"
+echo -e "${C_CYAN}=========================================================================${C_RESET}"
+
+# 1. SSH Hardening + Post-Quantum KEX
+if [[ -x /etc/dsnvps/menu/security/dsnvps-ssh-hardening ]]; then
+    bash /etc/dsnvps/menu/security/dsnvps-ssh-hardening
+fi
+
+# 2. Nginx Security Templates (8G WAF, Security Headers, AI Bots, Default SSL SNI Reject)
+mkdir -p /etc/nginx/conf /etc/nginx/conf.d
+for tpl in 8g-waf.conf security-headers.conf block-ai-bots.conf; do
+    if [[ -f "/etc/dsnvps/menu/inc/conf/${tpl}" ]]; then
+        cp -af "/etc/dsnvps/menu/inc/conf/${tpl}" "/etc/nginx/conf/${tpl}"
+    fi
+done
+# Keep 7g-waf.conf upgraded & compatible for existing vhosts
+[[ -f /etc/nginx/conf/8g-waf.conf ]] && cp -af /etc/nginx/conf/8g-waf.conf /etc/nginx/conf/7g-waf.conf
+
+# Default SSL Reject (blocks IP/unknown-SNI certificate leakage on port 443)
+if command -v nginx >/dev/null 2>&1 && dsnvps_nginx_has_ssl_reject; then
+    local_listen="$(dsnvps_nginx_ssl_listen_lines default_server)"
+    cat > /etc/nginx/conf.d/00-default-ssl-reject.conf <<SSLREJ
+# DSNVPS v8.0.0 - Reject Unknown SNI / Direct IP HTTPS Handshakes
+server {
+${local_listen}
+    server_name _;
+    ssl_reject_handshake on;
+}
+SSLREJ
+    # Avoid duplicate default_server on 443 in dsnvps.demo.conf if present
+    if [[ -f /etc/nginx/conf.d/dsnvps.demo.conf ]]; then
+        sed -i 's/listen 443 ssl default_server;/listen 443 ssl;/g; s/listen \[::\]:443 ssl default_server;/listen [::]:443 ssl;/g; s/listen 443 ssl http2 default_server;/listen 443 ssl http2;/g; s/listen \[::\]:443 ssl http2 default_server;/listen [::]:443 ssl http2;/g' /etc/nginx/conf.d/dsnvps.demo.conf 2>/dev/null || true
+    fi
+    if nginx -t >/dev/null 2>&1; then
+        dsnvps_svc reload nginx >/dev/null 2>&1 || true
+        echo -e "${C_GREEN}[OK] Default SSL SNI Reject (00-default-ssl-reject.conf) đã kích hoạt.${C_RESET}"
+    else
+        rm -f /etc/nginx/conf.d/00-default-ssl-reject.conf
+        echo -e "${C_YELLOW}[WARN] Bỏ qua 00-default-ssl-reject.conf do xung đột vhost 443 default_server.${C_RESET}"
+    fi
+fi
+
+# 3. PHP Security Baseline (expose_php=Off, allow_url_include=Off, httponly)
+if [[ -x /etc/dsnvps/menu/security/dsnvps-php-hardening ]]; then
+    bash /etc/dsnvps/menu/security/dsnvps-php-hardening --baseline
+fi
+
+# 4. Kernel Network Security Hardening
+cat > /etc/sysctl.d/98-dsnvps-security.conf <<'SECCTL'
+# DSNVPS v8.0.0 - Kernel Network & Memory Security Hardening
+net.ipv4.tcp_syncookies = 1
+net.ipv4.conf.all.rp_filter = 1
+net.ipv4.conf.default.rp_filter = 1
+net.ipv4.conf.all.accept_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv6.conf.all.accept_redirects = 0
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv4.conf.all.send_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.all.accept_source_route = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.icmp_echo_ignore_broadcasts = 1
+net.ipv4.icmp_ignore_bogus_error_responses = 1
+kernel.kptr_restrict = 1
+kernel.dmesg_restrict = 1
+fs.protected_hardlinks = 1
+fs.protected_symlinks = 1
+fs.suid_dumpable = 0
+SECCTL
+sysctl --system >/dev/null 2>&1 || sysctl -p /etc/sysctl.d/98-dsnvps-security.conf >/dev/null 2>&1 || true
+echo -e "${C_GREEN}[OK] Kernel Security Sysctl (SYN flood, Anti-Spoofing, Anti-Redirect) đã áp dụng.${C_RESET}"
+
+# 5. MariaDB Secure Hardening (remove anonymous users, test DB, remote root)
+if dsnvps_svc is-active mariadb && (command -v mariadb >/dev/null 2>&1 || command -v mysql >/dev/null 2>&1); then
+    local_sql="DELETE FROM mysql.user WHERE User=''; DELETE FROM mysql.user WHERE User='root' AND Host NOT IN ('localhost', '127.0.0.1', '::1'); DROP DATABASE IF EXISTS test; DELETE FROM mysql.db WHERE Db='test' OR Db='test\\_%'; FLUSH PRIVILEGES;"
+    if command -v mariadb >/dev/null 2>&1; then
+        mariadb -e "$local_sql" >/dev/null 2>&1 || true
+    else
+        mysql -e "$local_sql" >/dev/null 2>&1 || true
+    fi
+    echo -e "${C_GREEN}[OK] MariaDB đã khóa quyền root từ xa & xóa user/database test mặc định.${C_RESET}"
+fi
+
+# 6. Safe Cross-OS Firewall (NFTables / UFW / Firewalld — preserves SSH & Admin ports!)
+ssh_port="$(ss -tlnp 2>/dev/null | awk '/sshd/ {print $4}' | grep -oE '[0-9]+$' | head -n1)"
+[[ -z "$ssh_port" ]] && ssh_port="$(grep -E '^[[:space:]]*Port[[:space:]]+[0-9]+' /etc/ssh/sshd_config /etc/ssh/sshd_config.d/*.conf 2>/dev/null | awk '{print $2}' | tail -n1)"
+[[ -z "$ssh_port" ]] && ssh_port=22
+admin_port="${priport:-34618}"
+
+if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -qi "Status: active"; then
+    for p in "$ssh_port" 80 443 "$admin_port"; do ufw allow "${p}/tcp" >/dev/null 2>&1 || true; done
+    echo -e "${C_GREEN}[OK] UFW Firewall đã xác nhận mở cổng an toàn (SSH=${ssh_port}, 80, 443, ${admin_port}).${C_RESET}"
+elif command -v firewall-cmd >/dev/null 2>&1 && dsnvps_svc is-active firewalld; then
+    for p in 21 "$ssh_port" 80 443 "$admin_port" 30000-50000; do
+        firewall-cmd --permanent --add-port="${p}/tcp" >/dev/null 2>&1 || true
+    done
+    firewall-cmd --reload >/dev/null 2>&1 || true
+    echo -e "${C_GREEN}[OK] Firewalld đã mở cổng an toàn (SSH=${ssh_port}, 80, 443, ${admin_port}).${C_RESET}"
+elif command -v nft >/dev/null 2>&1; then
+    cat > /etc/nftables.conf <<NFT
+#!/usr/sbin/nft -f
+flush ruleset
+table inet filter {
+    chain input {
+        type filter hook input priority filter; policy drop;
+        iif "lo" accept
+        ct state established,related accept
+        ct state invalid drop
+        icmp type { echo-request, destination-unreachable, time-exceeded } limit rate 10/second accept
+        icmpv6 type { echo-request, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } limit rate 10/second accept
+        tcp dport { 21, ${ssh_port}, 80, 443, ${admin_port} } accept
+        tcp dport 30000-50000 accept
+    }
+    chain forward { type filter hook forward priority filter; policy drop; }
+    chain output { type filter hook output priority filter; policy accept; }
+}
+NFT
+    if nft -c -f /etc/nftables.conf >/dev/null 2>&1; then
+        nft -f /etc/nftables.conf >/dev/null 2>&1 || true
+        dsnvps_svc enable nftables >/dev/null 2>&1 || true
+        echo -e "${C_GREEN}[OK] NFTables Firewall (Default-Drop an toàn, mở SSH=${ssh_port}, HTTP/S, Admin=${admin_port}).${C_RESET}"
+    fi
+fi
+
+# 7. Fail2ban Auto-Hardening (SSH + Nginx + WordPress)
+if [[ -x /etc/dsnvps/menu/security/dsnvps-fail2ban-auto ]]; then
+    bash /etc/dsnvps/menu/security/dsnvps-fail2ban-auto
+fi
+
+# 8. Lock down sensitive config file permissions
+chmod 600 /root/dsnvps.conf /root/.my.cnf /etc/dsnvps/FTP-Account.info /etc/dsnvps/ssl-cloudflare-api-global.conf 2>/dev/null || true
+
+echo -e "${C_CYAN}=========================================================================${C_RESET}"
+echo -e "${C_GREEN}✔ Hoàn tất gia cố bảo mật tự động toàn diện DSNVPS v8.0.0!${C_RESET}"

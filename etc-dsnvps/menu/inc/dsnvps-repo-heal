@@ -1,0 +1,116 @@
+#!/bin/bash
+# ==============================================================================
+# DSNVPS v8.0.0 - Universal EOL Repository, GPG Key & Package Lock Self-Healer
+# Inspired by WPTangToc OLS & VPSSIM cross-distro resilience patterns
+# ==============================================================================
+[[ -f /etc/dsnvps/menu/inc/dsnvps-common.sh ]] && . /etc/dsnvps/menu/inc/dsnvps-common.sh
+
+heal_os_repos() {
+    local os_id os_ver os_fam os_codename
+    os_id="$(dsnvps_os_id)"
+    os_ver="$(dsnvps_os_ver)"
+    os_fam="$(dsnvps_os_family)"
+    os_codename="$(dsnvps_os_codename)"
+
+    echo -e "${C_CYAN}[REPO-HEAL] Kiểm tra kho gói cho ${os_id} ${os_ver} (${os_fam})...${C_RESET}"
+
+    case "$os_fam" in
+        debian)
+            export DEBIAN_FRONTEND=noninteractive
+            # Wait for active apt/dpkg up to 30s; clean orphaned locks if none running
+            if command -v fuser >/dev/null 2>&1; then
+                local w=0
+                while ((w < 30)) && (fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || fuser /var/lib/apt/lists/lock >/dev/null 2>&1); do
+                    sleep 2; ((w += 2))
+                done
+            fi
+            if ! pgrep -x "apt|apt-get|dpkg|unattended-upgr" >/dev/null 2>&1; then
+                rm -f /var/lib/apt/lists/lock /var/cache/apt/archives/lock /var/lib/dpkg/lock* 2>/dev/null || true
+            fi
+            dpkg --configure -a >/dev/null 2>&1 || true
+            apt-get install -f -y -qq >/dev/null 2>&1 || true
+
+            # Test apt-get update; if 404/EOL detected, auto-switch to archive / old-releases
+            local err_out
+            if ! err_out="$(apt-get update 2>&1)"; then
+                if echo "$err_out" | grep -qiE "404  Not Found|does not have a Release file|is no longer signed"; then
+                    if [[ "$os_id" == "ubuntu" ]]; then
+                        echo -e "${C_YELLOW}[REPO-HEAL] Phát hiện Ubuntu EOL (${os_codename}) -> chuyển sang old-releases.ubuntu.com...${C_RESET}"
+                        cp -a /etc/apt/sources.list /etc/apt/sources.list.dsnvps.bak 2>/dev/null || true
+                        sed -i -E 's|https?://([a-z0-9.-]+\.)?(archive|security)\.ubuntu\.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' /etc/apt/sources.list 2>/dev/null || true
+                        find /etc/apt/sources.list.d -type f \( -name "*.list" -o -name "*.sources" \) -exec sed -i -E 's|https?://([a-z0-9.-]+\.)?(archive|security)\.ubuntu\.com/ubuntu|http://old-releases.ubuntu.com/ubuntu|g' {} + 2>/dev/null || true
+                    elif [[ "$os_id" == "debian" ]]; then
+                        echo -e "${C_YELLOW}[REPO-HEAL] Phát hiện Debian EOL (${os_codename}) -> chuyển sang archive.debian.org...${C_RESET}"
+                        cp -a /etc/apt/sources.list /etc/apt/sources.list.dsnvps.bak 2>/dev/null || true
+                        sed -i -E 's|https?://(deb|security)\.debian\.org/debian(-security)?|http://archive.debian.org/debian\2|g' /etc/apt/sources.list 2>/dev/null || true
+                        sed -i '/-updates/d' /etc/apt/sources.list 2>/dev/null || true
+                        echo 'Acquire::Check-Valid-Until "false";' > /etc/apt/apt.conf.d/99-dsnvps-no-valid-until
+                    fi
+                    rm -rf /var/lib/apt/lists/*
+                    apt-get update -qq || true
+                else
+                    rm -rf /var/lib/apt/lists/*
+                    apt-get update -qq || true
+                fi
+            fi
+            ;;
+
+        rhel)
+            local pkg="dnf"; command -v dnf >/dev/null 2>&1 || pkg="yum"
+            if ! pgrep -x "dnf|yum|rpm" >/dev/null 2>&1; then
+                rm -f /var/run/dnf.pid /var/run/yum.pid /var/lib/rpm/.rpm.lock 2>/dev/null || true
+            fi
+
+            # AlmaLinux 8 rotated GPG key fix
+            if [[ "$os_id" == "almalinux" && "$os_ver" == 8* ]]; then
+                rpm --import https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux >/dev/null 2>&1 || true
+            fi
+
+            # CentOS 7 / CentOS 8 EOL Vault auto-redirect
+            if [[ "$os_id" == "centos" && ( "$os_ver" == 7* || "$os_ver" == "8" ) ]]; then
+                if ! "$pkg" repolist >/dev/null 2>&1; then
+                    echo -e "${C_YELLOW}[REPO-HEAL] Phát hiện CentOS ${os_ver} EOL -> chuyển mirror sang vault.centos.org...${C_RESET}"
+                    sed -i 's/^mirrorlist=/#mirrorlist=/g' /etc/yum.repos.d/CentOS-*.repo 2>/dev/null || true
+                    sed -i 's|^#baseurl=http://mirror.centos.org|baseurl=https://vault.centos.org|g' /etc/yum.repos.d/CentOS-*.repo 2>/dev/null || true
+                    sed -i 's|http://mirror.centos.org|https://vault.centos.org|g' /etc/yum.repos.d/CentOS-*.repo 2>/dev/null || true
+                fi
+            fi
+
+            # MariaDB EOL Repo auto-fix (if custom MariaDB.repo exists and returns 404)
+            if [[ -f /etc/yum.repos.d/MariaDB.repo ]]; then
+                local mver
+                mver="$(grep -i 'baseurl' /etc/yum.repos.d/MariaDB.repo | grep -oE '[0-9]+\.[0-9]+' | head -n1)"
+                if [[ -n "$mver" ]]; then
+                    local code
+                    code="$(curl -sL -m 4 -o /dev/null -w '%{http_code}' "https://yum.mariadb.org/${mver}/" 2>/dev/null || echo 200)"
+                    if [[ "$code" == "404" ]]; then
+                        echo -e "${C_YELLOW}[REPO-HEAL] MariaDB ${mver} repo EOL (404) -> chuyển sang archive.mariadb.org...${C_RESET}"
+                        sed -i 's|https\?://yum\.mariadb\.org|https://archive.mariadb.org/yum|g' /etc/yum.repos.d/MariaDB.repo
+                        sed -i 's|https\?://downloads\.mariadb\.com|https://archive.mariadb.org|g' /etc/yum.repos.d/MariaDB.repo
+                    fi
+                fi
+            fi
+
+            "$pkg" clean metadata -q >/dev/null 2>&1 || true
+            ;;
+
+        suse)
+            zypper --non-interactive refresh >/dev/null 2>&1 || true
+            ;;
+
+        arch)
+            if ! pgrep -x pacman >/dev/null 2>&1; then
+                rm -f /var/lib/pacman/db.lck 2>/dev/null || true
+            fi
+            pacman -Sy --noconfirm >/dev/null 2>&1 || true
+            ;;
+
+        alpine)
+            apk update >/dev/null 2>&1 || true
+            ;;
+    esac
+
+    echo -e "${C_GREEN}[OK] Kiểm tra & tự sửa kho phần mềm hoàn tất.${C_RESET}"
+}
+
+heal_os_repos "$@"

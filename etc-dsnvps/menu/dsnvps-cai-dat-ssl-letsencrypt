@@ -20,6 +20,7 @@ fi
 # - Cách hoạt động: Gán giá trị cố định cho thư mục tạm, file danh sách, và Nginx
 # - Kết quả: Tăng tính dễ đọc và dễ bảo trì mã
 TEMP_DIR="/etc/dsnvps/.tmp"
+is_domain_in_cf() { local d="$1"; if is_domain_in_cf "$domain"; then source /etc/dsnvps/ssl-cloudflare-api-global.conf; check_domain_exists_for_ssl "$d" "$global_ssl_api_email" "$global_ssl_api_token" >/dev/null 2>&1; return $?; fi; return 1; }
 ACME_TMP="$TEMP_DIR/acme"
 mkdir -p "$ACME_TMP"
 DOMAIN_LIST="$ACME_TMP/90asx.txt"
@@ -952,7 +953,7 @@ END
                     echo "========================================================================="
                     echo "Chứng chỉ cho $domain sắp hết hạn ($days_left ngày), cấp mới..."
                     echo "-------------------------------------------------------------------------"
-                    if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+                    if is_domain_in_cf "$domain"; then
                         # Cấu hình acme.sh với Cloudflare API
                         source /etc/dsnvps/ssl-cloudflare-api-global.conf
                         configure_acme_cloudflare "$global_ssl_api_email" "$global_ssl_api_token"
@@ -999,7 +1000,7 @@ END
                 echo "========================================================================="
                 echo "$domain: Chưa có chứng chỉ =>  đăng ký mới..."; sleep 4
                 echo "-------------------------------------------------------------------------"
-                if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+                if is_domain_in_cf "$domain"; then
                     # Cấu hình acme.sh với Cloudflare API
                     source /etc/dsnvps/ssl-cloudflare-api-global.conf
                     configure_acme_cloudflare "$global_ssl_api_email" "$global_ssl_api_token"
@@ -1046,7 +1047,7 @@ END
             echo "========================================================================="
             echo "$domain: Chưa có chứng chỉ =>  đăng ký mới..."; sleep 4
             echo "-------------------------------------------------------------------------"
-            if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+            if is_domain_in_cf "$domain"; then
                 # Cấu hình acme.sh với Cloudflare API
                 source /etc/dsnvps/ssl-cloudflare-api-global.conf
                 configure_acme_cloudflare "$global_ssl_api_email" "$global_ssl_api_token"
@@ -1163,7 +1164,7 @@ END
                     echo "========================================================================="
                     echo "Chứng chỉ cho $domain và $website_redirect sắp hết hạn ($days_left ngày), cấp mới..."
                     echo "-------------------------------------------------------------------------"
-                    if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+                    if is_domain_in_cf "$domain"; then
                         # Cấu hình acme.sh với Cloudflare API
                         source /etc/dsnvps/ssl-cloudflare-api-global.conf
                         configure_acme_cloudflare "$global_ssl_api_email" "$global_ssl_api_token"
@@ -1210,7 +1211,7 @@ END
                 echo "========================================================================="
                 echo "$domain: Chưa có chứng chỉ =>  đăng ký mới..."; sleep 4
                 echo "-------------------------------------------------------------------------"
-                if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+                if is_domain_in_cf "$domain"; then
                     # Cấu hình acme.sh với Cloudflare API
                     source /etc/dsnvps/ssl-cloudflare-api-global.conf
                     configure_acme_cloudflare "$global_ssl_api_email" "$global_ssl_api_token"
@@ -1257,7 +1258,7 @@ END
             echo "========================================================================="
             echo "$domain: Chưa có chứng chỉ =>  đăng ký mới..."; sleep 4
             echo "-------------------------------------------------------------------------"
-            if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+            if is_domain_in_cf "$domain"; then
                 # Cấu hình acme.sh với Cloudflare API
                 source /etc/dsnvps/ssl-cloudflare-api-global.conf
                 configure_acme_cloudflare "$global_ssl_api_email" "$global_ssl_api_token"
@@ -1311,10 +1312,8 @@ END
     if ! { echo "$domain" | grep -E '^[a-z0-9-]+\.[a-z0-9-]+\.[a-z]+$' >/dev/null && [[ "$domain" != www.* ]]; } &&
        ! echo "$domain" | grep -E '^[a-z0-9-]+\.[a-z0-9-]+\.[a-z0-9-]+\.[a-z]+$' >/dev/null; then
         redirect_block="server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 server_name $website_redirect;
 return 301 https://$domain\$request_uri;
 ssl_certificate /etc/nginx/auth-acme/$domain/$domain.crt;
@@ -1331,10 +1330,8 @@ return 301 https://$domain\$request_uri;
 }
 $redirect_block
 server {
-listen 443 ssl;
-listen [::]:443 ssl;
-http2 on;
-http3 on;
+listen 443 ssl http2;
+listen [::]:443 ssl http2;
 ssl_certificate /etc/nginx/auth-acme/$domain/$domain.crt;
 ssl_certificate_key /etc/nginx/auth-acme/$domain/$domain.key;
 ssl_trusted_certificate /etc/nginx/auth-acme/$domain/$domain.ca;
@@ -1545,7 +1542,7 @@ if [[ -s "$ACME_TMP/klaoxcypark" && $(grep -Fx "$website" "$ACME_TMP/klaoxcypark
     echo "-------------------------------------------------------------------------"
     is_subdomain=0
     [[ "$website" == *.*.* ]] && is_subdomain=1
-    if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+    if is_domain_in_cf "$domain"; then
         echo "Phát hiện file Cloudflare API, đang kiểm tra $website..."
         echo "-------------------------------------------------------------------------"
         
@@ -1701,7 +1698,7 @@ if [[ -f "$vhost_path" && -d "$HOME_DIR/$domain_goc_website/public_html" ]]; the
     echo "========================================================================="
     echo "Tìm thấy $website trên hệ thống."
     echo "-------------------------------------------------------------------------"
-    if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+    if is_domain_in_cf "$domain"; then
         echo "Phát hiện file Cloudflare API, đang kiểm tra domain $website..."
         echo "-------------------------------------------------------------------------"
         
@@ -1870,7 +1867,7 @@ fi
 echo "========================================================================="
 echo "Tìm thấy $website trên hệ thống."
 echo "-------------------------------------------------------------------------"
-if [[ -f /etc/dsnvps/ssl-cloudflare-api-global.conf ]]; then
+if is_domain_in_cf "$domain"; then
     echo "Phát hiện file Cloudflare API, đang kiểm tra domain $website..."
     echo "-------------------------------------------------------------------------"
     

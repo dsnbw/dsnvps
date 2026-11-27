@@ -1,7 +1,7 @@
 #!/bin/bash
 . /etc/dsnvps/menu/inc/dsnvps-common.sh
 clear
-cur_ver="$(cat /etc/dsnvps/menu/inc/dsnvps.version 2>/dev/null || echo '7.1.0')"
+cur_ver="$(cat /etc/dsnvps/menu/inc/dsnvps.version 2>/dev/null || echo '8.0.0')"
 echo -e "${C_CYAN}=========================================================================${C_RESET}"
 echo -e "${C_YELLOW}           CẬP NHẬT DSNVPS TỪ REPOSITORY CHÍNH THỨC (GITHUB)${C_RESET}"
 echo -e "${C_CYAN}=========================================================================${C_RESET}"
