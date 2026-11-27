@@ -573,7 +573,11 @@ CONF
 
     mkdir -p "/home/${MAINSITE}/public_html" "/home/${MAINSITE}/private_html" "/home/${MAINSITE}/logs"
     if [[ ! -f "/home/${MAINSITE}/public_html/index.html" ]]; then
-        echo "<h1>DSNVPS Ready</h1>" > "/home/${MAINSITE}/public_html/index.html"
+        if [[ -f /etc/dsnvps/menu/inc/index/index.zip ]]; then
+            cp /etc/dsnvps/menu/inc/index/index.zip "/home/${MAINSITE}/public_html/index.html"
+        else
+            echo "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"UTF-8\"><title>Website đang xây dựng</title></head><body><h1>Website đang xây dựng</h1></body></html>" > "/home/${MAINSITE}/public_html/index.html"
+        fi
     fi
     if [[ ! -f "/etc/nginx/conf.d/${MAINSITE}.conf" && -f /etc/dsnvps/menu/inc/vhost-sample/dsnvps.demo.conf ]]; then
         sed -e "s/dsnvps\.demo/${MAINSITE}/g" -e "s/34618/${ADMIN_PORT}/g" \

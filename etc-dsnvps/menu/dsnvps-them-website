@@ -94,232 +94,65 @@ find "/home/$website/public_html/" -type d -exec chmod g+s {} \;
     chown -R nginx:nginx /home/$website/logs/
 cat > "/home/$website/public_html/index.html" <<END
 <!DOCTYPE html>
-<html lang="en">
+<html lang="vi">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Trang kiểm tra thêm website</title>
-    <link rel="icon" href="https://dsnvps/dsnvps_icon.png" type="image/png">
+    <title>Website đang xây dựng</title>
     <style>
-body {
-  margin: 0;
-  padding: 20px;
-  font-family: Tahoma, "Times New Roman", serif;
-  color: #333;
-  text-align: center;
-  background: linear-gradient(135deg, #ff8a8e, #f8b0c0, #f8c8e5); 
-  animation: softPinkDawn 20s ease-in forwards;
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 100vh;
-  flex-direction: column;
-  overflow: hidden;
-}
-        .container {
-            position: relative;
-            background: white;
-            border-radius: 10px;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: linear-gradient(135deg, #f0f4f8 0%, #d9e2ec 100%);
+            color: #334e68;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
             padding: 20px;
-            max-width: 1024px;
-            width: 90%;
-            z-index: 1;
+        }
+        .container {
+            background: #ffffff;
+            border-radius: 16px;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
+            padding: 48px 32px;
+            max-width: 540px;
+            width: 100%;
+            text-align: center;
+        }
+        .icon {
+            font-size: 56px;
+            margin-bottom: 20px;
+            display: inline-block;
+            animation: bounce 2s infinite ease-in-out;
+        }
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-8px); }
         }
         h1 {
-            font-size: 1.5rem;
-            color: #ff6f61;
-            margin: 0;
+            font-size: 26px;
+            font-weight: 700;
+            color: #102a43;
+            margin-bottom: 14px;
         }
         p {
-            font-size: 0.9rem;
-            color: #666;
-            margin: 10px 0 20px;
+            font-size: 16px;
+            line-height: 1.6;
+            color: #627d98;
         }
-         p2 {
-            font-size: 0.6rem;
-            color: #666;
-            margin: 10px 0 20px;
-        }
-        p3 {
-    font-size: 0.6rem;
-    color: #666;
-    margin-left: 20px;
-    text-align: left; 
-         }
-        .emoji {
-            font-size: 1.6rem;
-            margin: 20px 0;
-        }
-        .footer {
-            font-size: 0.4rem;
-            color: #888;
-        }
-
-    /* Particle effect (stars) */
-    .particles {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      overflow: hidden;
-      z-index: 0;
-      pointer-events: none;
-    }
-  /* Particle effect (stars) */
-.particles {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  z-index: 0;
-  pointer-events: none;
-}
-.particle {
-  position: absolute;
-  width: 20px; /* Tăng kích thước một chút để hình sao rõ hơn */
-  height: 20px;
-  background-color: rgba(255, 215, 0, 0.8); /* Màu vàng cho sao */
-  clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%); /* Hình sao 5 cánh */
-  animation: move 5s infinite ease-in-out;
-  box-shadow: 0 0 10px rgba(255, 215, 0, 0.8); /* Glow màu vàng */
-}
-@keyframes move {
-  0% {
-    transform: translate(0, 0) scale(1);
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.6;
-  }
-  100% {
-    transform: translate(300px, -200px) scale(0.5); /* Di chuyển sang phải (300px) và đi lên (-200px) */
-    opacity: 0;
-  }
-}
-
-
-   /* Sun */
-.sun {
-  position: fixed;
-  top: 20%;
-  left: 5%;
-  width: 130px; 
-  height: 130px;
-  background: radial-gradient(circle, #ffd700, #ffa500);
-  border-radius: 50%;
-  animation: riseWithDawn 20s ease-in forwards, pulse 2s infinite alternate;
-  box-shadow: 0 0 30px rgba(255, 223, 0, 0.6), 0 0 60px rgba(255, 153, 0, 0.5);
-  z-index: 0;
-}
-
-@keyframes riseWithDawn {
-  0% {
-    top: 15%;
-    width: 130px;
-    height: 130px;
-    opacity: 0.6;
-    box-shadow: 0 0 20px rgba(255, 180, 0, 0.3), 0 0 30px rgba(255, 140, 0, 0.2);
-  }
-  50% {
-    top: 10%;
-    width: 110px;
-    height: 110px;
-    opacity: 0.8;
-    box-shadow: 0 0 40px rgba(255, 200, 0, 0.5), 0 0 60px rgba(255, 160, 0, 0.4);
-  }
-  100% {
-    top: 5%;
-    width: 90px;
-    height: 90px;
-    opacity: 1;
-    box-shadow: 0 0 60px rgba(255, 255, 100, 0.9), 0 0 100px rgba(255, 200, 0, 0.8);
-  }
-}
-    @keyframes pulse {
-      0% {
-        transform: scale(1);
-        opacity: 1;
-      }
-      100% {
-        transform: scale(1.1);
-        opacity: 0.9;
-      }
-    }
-@keyframes softPinkDawn {
-  0% {
-    background: linear-gradient(135deg, #ff8a8e, #f8b0c0, #f8c8e5); 
-  }
-  50% {
-    background: linear-gradient(135deg, #ff9a9e, #fad0c4, #fbc2eb);
-  }
-  100% {
-    background: linear-gradient(135deg, #ffadb2, #fde0e6, #fdeaf5); 
-  }
-}
-.logo-img {
-  max-width: 30%;
-  height: auto;
-}
-@media (max-width: 600px) {
-  .logo-img {
-    max-width: 70%;
-  }
-}
     </style>
 </head>
 <body>
-		  <!-- Particle effect -->
-  <div class="particles" id="particles"></div>
     <div class="container">
-    	    <div class="dsnvps">
-    	<a href="https://dsnvps" target="_blank" rel="noopener noreferrer">
-  <img src="https://dsnvps/wp-content/uploads/2025/07/dsnvps_script_logo_website_optimized.png" class="logo-img">
-</a></div><br>
-        <h1>Thêm website thành công!</h1>
-  <br>      
-<p>Đây là trang xác nhận rằng domain của bạn đã được thêm vào máy chủ thành công.</p>
-<p>Hãy upload code vào<b> /home/$website/public_html</b></p>
-<p>Sau khi upload hoặc unzip code xong, bạn cần <a href="https://github.com/dsnbw/dsnvps" target="_blank">Fix Lỗi Permission & Chown</a> để website không bị lỗi khi hoạt động.</p>
-
-<br><p3> Hướng dẫn phục hồi website & Database từ file sao lưu: <a href="https://github.com/dsnbw/dsnvps" target="_blank">Phục hồi Code Từ Backup</a> | <a href="https://github.com/dsnbw/dsnvps" target="_blank">Phục hồi Database từ Backup</a></p3><br>
-
-<br><p3> Hướng dẫn cài chứng chỉ SSL: <a href="https://github.com/dsnbw/dsnvps" target="_blank">Cài FreeSSL Cho Domain, Subsite (Cert 90 ngày)</a> | <a href="https://github.com/dsnbw/dsnvps" target="_blank">Cài đặt Cloudflare Origin SLL Cho Website (Cert 15 Năm)</a></p3>
-
-<br><br><p3>Hướng dẫn xóa cache website: <a href="https://github.com/dsnbw/dsnvps" target="_blank"> Xóa Domain Cache Trên CloudFlare.Com</a> | <a href="https://github.com/dsnbw/dsnvps" target="_blank">Xóa (Clear) Cache Zend Opcache Khi Chỉnh Code PHP</a>         </p3>
-
-<br><br><p2>Other Link:</p2><br><br>
-    <p2><b><a href="https://github.com/dsnbw/dsnvps" target="_blank">Lưu Ý Khi Thêm Website</a> | <a href="https://github.com/dsnbw/dsnvps" target="_blank">Tự Động Sao Lưu Tất Cả Website</a> | <a href="https://github.com/dsnbw/dsnvps" target="_blank">Cấu hình chống DoS VPS</a> | <a href="https://github.com/dsnbw/dsnvps" target="_blank" style="color: red;">Đăng Ký DSNVPS Pro Key</a></b></p2>
-
-
-
+        <div class="icon">🚧</div>
+        <h1>Website đang xây dựng</h1>
+        <p>Trang web hiện đang trong quá trình xây dựng và hoàn thiện nội dung. Vui lòng quay lại sau!</p>
     </div>
-
-
-    <div class="sun"></div>
-    <script>
-            // Create particles
-      function createParticles() {
-        const particlesContainer = document.getElementById('particles');
-        const particleCount = 20;
-        
-        for (let i = 0; i < particleCount; i++) {
-          const particle = document.createElement('div');
-          particle.className = 'particle';
-          particle.style.left = Math.random() * 100 + 'vw';
-          particle.style.top = Math.random() * 100 + 'vh';
-          particle.style.animationDelay = Math.random() * 5 + 's';
-          particle.style.animationDuration = (Math.random() * 3 + 2) + 's';
-          particlesContainer.appendChild(particle);
-          particle.style.animationDuration = (Math.random() * 3 + 4) + 's';
-        }
-      }
-      
-      createParticles();
-  </script>
 </body>
 </html>
 END
